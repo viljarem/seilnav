@@ -1,11 +1,13 @@
 // Service worker: lagrer selve appen slik at den starter uten nett.
 // Henter alltid nyeste versjon når nettet er tilgjengelig (nett først, så lager).
 // Kartfliser lagres ikke ennå – offline-kart kommer i et senere trinn.
+// Værdata mellomlagres i appen (localStorage), ikke her.
 
-const CACHE = 'seilnav-app-v1';
+const CACHE = 'seilnav-app-v2';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js',
+  'js/weather.js', 'js/tide.js', 'js/polar.js', 'js/sailing.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];

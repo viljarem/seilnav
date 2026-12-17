@@ -16,6 +16,19 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 - Hold inne på kartet for posisjon, peiling fra båten og «Naviger hit»
 - Appen kan legges på hjemskjermen og starter uten nett. Offline-kart kommer senere.
 
+## Trinn 2: vær og seilassistent
+
+- **Vind og strøm** fra MET Norge (Locationforecast og Oceanforecast), vist som piler i kartet med en tidsbryter for de neste 48 timene
+- **Vær-arket** viser vind, kast, bølger, strøm og temperatur nå og neste døgn, i tillegg til **tidevann** (høy- og lavvann) fra Kartverket
+- **Seilassistent** under navigasjon:
+  - anbefalt styrekurs, halse og fart, med en forklaring på hvorfor
+  - kryss og lens med jibber: hvilken halse du bør velge, når du bør slå eller jibbe, og laylines i kartet
+  - korreksjon for strøm (styrekurs i stedet for kurs over grunn)
+  - regner med motor når vinden er under grensen din
+- **Ruter med vær**: tid og ankomst for hver etappe beregnes med vind og strøm fra avreisetidspunktet, i tillegg til vind og type seiling per etappe
+- **Polardiagram** (anslått) for Bavaria Cruiser 31, med justerbar ytelse
+- **Egen vind**: du kan legge inn målt vind som overstyrer varselet
+
 ## Ta i bruk på iPhone/iPad
 
 1. Slå på GitHub Pages: repoets **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**.
@@ -29,10 +42,11 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 |---|---|
 | Sjøkart og topografiske kart | Kartverket (cache.kartverket.no), CC BY 4.0 |
 | Sjømerker og fyr | OpenSeaMap / OpenStreetMap via Overpass API, ODbL |
+| Vind, strøm, bølger | MET Norge (api.met.no), CC BY 4.0 |
+| Tidevann | Kartverket (Se havnivå-API), CC BY 4.0 |
 
 ## Plan videre
 
-- **Trinn 2:** vind og strøm (MET Norge), vannstand og tidevann (Kartverket), seilassistent med forklaringer, polardiagram for Bavaria Cruiser 31
 - **Trinn 3:** værruting (beregnet beste rute) med valg mellom komfort og fart, og dybdesjekk (dypgang 1,85 m + margin)
 - **Senere:** offline-kart, AIS (BarentsWatch), instrumentdata via NMEA, ankervakt og loggbok
 

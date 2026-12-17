@@ -37,6 +37,10 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 16.5 17 7.5" fill="none" stroke-dasharray="3 2.5"/></svg>
     <span>Rute</span>
   </button>
+  <button id="btn-wx" type="button" data-sheet="sheet-wx">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3" fill="none"/><path d="M3 12h15a3 3 0 1 1-3 3" fill="none"/><path d="M3 16h7" fill="none"/></svg>
+    <span>Vær</span>
+  </button>
   <button id="btn-layers" type="button" data-sheet="sheet-layers">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5" fill="none"/><path d="m2 17.5 10 5 10-5" fill="none"/></svg>
     <span>Kart</span>
@@ -46,6 +50,31 @@
     <span>Innstillinger</span>
   </button>
 </nav>
+
+<div id="assist" hidden></div>
+<div id="addchip" hidden><span id="addchip-text"></span><button type="button" id="addchip-undo">Angre</button><button type="button" id="addchip-done" class="primary">Ferdig</button></div>
+
+<!-- Vær -->
+<section class="sheet" id="sheet-wx" aria-label="Vær" hidden>
+  <div class="sheet-head"><div><h2>Vær, strøm og tidevann</h2><p class="hint" id="wx-where" style="margin:2px 0 0"></p></div><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
+    <div id="wx-body"></div>
+    <h3>Tidevann</h3>
+    <div id="tide-body"></div>
+    <h3>I kartet</h3>
+    <label class="check"><input type="checkbox" id="wx-wind"> Vindpiler (m/s)</label>
+    <label class="check"><input type="checkbox" id="wx-cur"> Strømpiler (knop)</label>
+    <p class="hint">Bruk glidebryteren øverst i kartet for å se vind og strøm de neste 48 timene.</p>
+    <h3>Egen vind</h3>
+    <label class="check"><input type="checkbox" id="obs-on"> Bruk vinden jeg måler i stedet for varselet</label>
+    <div class="row2">
+      <label class="field"><span>Fra retning (°)</span><input id="obs-dir" type="number" inputmode="numeric" min="0" max="359" step="5" placeholder="F.eks. 225"></label>
+      <label class="field"><span>Styrke (m/s)</span><input id="obs-ms" type="number" inputmode="decimal" min="0" max="40" step="0.5" placeholder="F.eks. 7"></label>
+    </div>
+    <p class="hint">Sann vind, rettvisende retning. Seilassistenten bruker dette i stedet for varselet de neste to timene. Instrumentdata fra båten kan kobles på senere.</p>
+    <p class="hint">Varsel: Meteorologisk institutt (MET Norge), CC BY 4.0. Tidevann: Kartverket, CC BY 4.0.</p>
+  </div>
+</section>
 
 <!-- Rute -->
 <section class="sheet" id="sheet-route" aria-label="Rute" hidden>
@@ -117,6 +146,8 @@
       <label class="field"><span>Motor når vind under (m/s)</span><input id="st-motorbelow" type="number" inputmode="decimal" step="0.5" min="0" max="15"></label>
       <label class="field"><span>Veipunkt nådd innen (m)</span><input id="st-arrival" type="number" inputmode="numeric" step="10" min="10" max="1000"></label>
     </div>
+    <label class="field"><span>Ytelse i forhold til polardiagrammet (%)</span><input id="st-perf" type="number" inputmode="numeric" step="5" min="40" max="120"></label>
+    <p class="hint">Polardiagrammet er anslått for en Bavaria Cruiser 31 i flatt vann med fulle seil. 90 % passer for turseiling med last. Seiler du raskere eller saktere enn appen regner med, juster her.</p>
     <h3>Visning</h3>
     <fieldset class="choices" id="theme-choices"><legend>Tema</legend>
       <label><input type="radio" name="theme" value="auto"> Automatisk</label>
