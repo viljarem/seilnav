@@ -29,6 +29,18 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 - **Polardiagram** (anslått) for Bavaria Cruiser 31, med justerbar ytelse
 - **Egen vind**: du kan legge inn målt vind som overstyrer varselet
 
+## Trinn 3: beste rute og dybdesjekk (Sunnhordland)
+
+- **Beregn beste rute** fra første til siste punkt i ruta, eller fra båtens posisjon. Ruten tar hensyn til:
+  - land, grunt vann, skjær og grunner fra Kartverkets dybdedata
+  - minste dybde (dypgang + margin, standard 1,85 + 0,40 m) og avstand fra land (standard 50 m)
+  - vind og strøm fra MET fra avreisetidspunktet, og båtens polardiagram, med kryss og tap i slag
+- **To forslag**: *Fart* (raskeste) og *Komfort* (unngår sterk vind, store bølger og lange kryss), med tid, distanse, ankomst og type seiling. Du velger ett av dem, og «Angre bytte» henter tilbake ruta du hadde.
+- **Dybdesjekk av egne ruter**: etapper som krysser land eller grunt vann, merkes i tabellen og med røde ringer i kartet.
+- Beregningen kjører i bakgrunnen (Web Worker) og tar vanligvis 1–3 sekunder.
+
+Dybdedataene ligger i `data/` som et rutenett på 25 × 25 m. Det bygges med `tools/build_depth.py` fra «Sjøkart – Dybdedata» (GML) for kommunene Stord, Bømlo, Fitjar, Tysnes, Kvinnherad, Sveio og Etne, lastet ned fra Geonorge. Flere områder kan legges til på samme måte.
+
 ## Ta i bruk på iPhone/iPad
 
 1. Slå på GitHub Pages: repoets **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**.
@@ -44,11 +56,11 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 | Sjømerker og fyr | OpenSeaMap / OpenStreetMap via Overpass API, ODbL |
 | Vind, strøm, bølger | MET Norge (api.met.no), CC BY 4.0 |
 | Tidevann | Kartverket (Se havnivå-API), CC BY 4.0 |
+| Dybdedata for ruteberegning | Kartverket, Sjøkart – Dybdedata (Geonorge), CC BY 4.0 |
 
 ## Plan videre
 
-- **Trinn 3:** værruting (beregnet beste rute) med valg mellom komfort og fart, og dybdesjekk (dypgang 1,85 m + margin)
-- **Senere:** offline-kart, AIS (BarentsWatch), instrumentdata via NMEA, ankervakt og loggbok
+- **Senere:** flere områder for beste rute, offline-kart, AIS (BarentsWatch), instrumentdata via NMEA, ankervakt og loggbok
 
 ## Utvikling
 

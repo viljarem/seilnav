@@ -194,11 +194,11 @@ export function simulateRoute(wps, start, s, sample, segNm = 1) {
       const { wind, cur } = sample(mid.lat, mid.lng, t + hours * 3.6e6);
       if (k === Math.floor(n / 2)) legWind = wind;
       let spd, lab;
-      if (!wind) { spd = s.sailSpeed; lab = 'uten vær'; weather = false; }
+      if (!wind) { spd = s.sailSpeed; lab = 'fast fart (uten vær)'; weather = false; }
       else {
         const an = analyze(p0, p1, wind, cur, s);
         spd = an.mode === 'nowind' ? s.sailSpeed : an.eff;
-        lab = an.label || 'uten vær';
+        lab = an.label || 'fast fart (uten vær)';
       }
       spd = Math.max(0.5, spd);
       const h = (d / n) / spd;

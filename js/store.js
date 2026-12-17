@@ -25,6 +25,9 @@ export const DEFAULT_SETTINGS = {
   theme: 'auto',        // auto | light | dark | night
   showHitAreas: true,   // vis ringer rundt trykkbare sjømerker
   seamarks: true,       // hent trykkbare sjømerker
+  bufferM: 50,          // avstand fra land, skjær og grunner (m)
+  comfortWind: 10,      // komfortrute: unngå vind over (m/s)
+  comfortWave: 1.5,     // komfortrute: unngå bølger over (m)
   perf: 0.9,            // ytelse i forhold til polardiagrammet (turseiling med last)
   wxWind: true,         // vindpiler i kartet
   wxCur: false,         // strømpiler i kartet

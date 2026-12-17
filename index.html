@@ -89,12 +89,22 @@
     <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit. Trykk på rutelinja (mens «Legg til» er på) for å sette inn et punkt.</p>
     <div id="rt-summary" class="summary"></div>
     <div class="scroll"><table id="rt-legs"></table></div>
+    <div id="rt-depth"></div>
     <div class="actions">
       <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
       <button id="rt-reverse" type="button">Snu rute</button>
       <button id="rt-save" type="button">Lagre</button>
       <button id="rt-new" type="button">Ny rute</button>
     </div>
+    <h3>Beregn beste rute</h3>
+    <p class="hint">Finner raskeste trygge vei fra første til siste punkt, med vind, strøm, dybde og avstand fra land. Bruker avreisetiden over. Foreløpig i Sunnhordland.</p>
+    <label class="check"><input type="checkbox" id="br-fromboat"> Start fra båtens posisjon</label>
+    <div class="actions">
+      <button id="br-run" type="button" class="primary">Beregn beste rute</button>
+      <button id="br-undo" type="button" hidden>Angre bytte</button>
+    </div>
+    <p class="hint" id="br-status" role="status"></p>
+    <div id="br-result"></div>
     <h3>Mine ruter</h3>
     <ul id="rt-saved" class="list"></ul>
   </div>
@@ -145,6 +155,12 @@
     <div class="row2">
       <label class="field"><span>Motor når vind under (m/s)</span><input id="st-motorbelow" type="number" inputmode="decimal" step="0.5" min="0" max="15"></label>
       <label class="field"><span>Veipunkt nådd innen (m)</span><input id="st-arrival" type="number" inputmode="numeric" step="10" min="10" max="1000"></label>
+    </div>
+    <h3>Ruteberegning</h3>
+    <label class="field"><span>Avstand fra land, skjær og grunner (m)</span><input id="st-buffer" type="number" inputmode="numeric" step="10" min="0" max="300"></label>
+    <div class="row2">
+      <label class="field"><span>Komfort: unngå vind over (m/s)</span><input id="st-cwind" type="number" inputmode="decimal" step="1" min="2" max="30"></label>
+      <label class="field"><span>Komfort: unngå bølger over (m)</span><input id="st-cwave" type="number" inputmode="decimal" step="0.1" min="0.2" max="6"></label>
     </div>
     <label class="field"><span>Ytelse i forhold til polardiagrammet (%)</span><input id="st-perf" type="number" inputmode="numeric" step="5" min="40" max="120"></label>
     <p class="hint">Polardiagrammet er anslått for en Bavaria Cruiser 31 i flatt vann med fulle seil. 90 % passer for turseiling med last. Seiler du raskere eller saktere enn appen regner med, juster her.</p>
