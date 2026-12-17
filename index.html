@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<title>Seilnav</title>
+<meta name="description" content="Kartplotter for seiling i nettleseren: sjøkart, GPS, ruter med ETA og trykkbare sjømerker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b3d6b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Seilnav">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header id="instr" aria-live="polite">
+  <div id="instr-grid"></div>
+  <div id="gps-row">
+    <div id="gps" title="GPS-status"><span class="dot"></span><span id="gps-text">Venter på GPS …</span></div>
+    <div class="navbtns" id="navbtns" hidden><button type="button" id="nav-prev" aria-label="Forrige punkt">‹ Forrige</button><button type="button" id="nav-next" aria-label="Neste punkt">Neste ›</button></div>
+  </div>
+</header>
+
+<main id="map" aria-label="Sjøkart"></main>
+
+<nav id="bar">
+  <button id="btn-follow" type="button" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="8" fill="none"/></svg>
+    <span>Følg</span>
+  </button>
+  <button id="btn-route" type="button" data-sheet="sheet-route">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 16.5 17 7.5" fill="none" stroke-dasharray="3 2.5"/></svg>
+    <span>Rute</span>
+  </button>
+  <button id="btn-layers" type="button" data-sheet="sheet-layers">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5" fill="none"/><path d="m2 17.5 10 5 10-5" fill="none"/></svg>
+    <span>Kart</span>
+  </button>
+  <button id="btn-settings" type="button" data-sheet="sheet-settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none"/></svg>
+    <span>Innstillinger</span>
+  </button>
+</nav>
+
+<!-- Rute -->
+<section class="sheet" id="sheet-route" aria-label="Rute" hidden>
+  <div class="sheet-head"><h2>Rute</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
+    <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
+    <div class="row2">
+      <label class="field"><span>Avreise</span><input id="rt-dep" type="datetime-local"></label>
+      <label class="field"><span>Snittfart (kn)</span><input id="rt-speed" type="number" inputmode="decimal" min="0.5" max="20" step="0.1"></label>
+    </div>
+    <button id="rt-add" class="toggle" type="button" aria-pressed="false">Legg til punkter: trykk i kartet</button>
+    <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit. Trykk på rutelinja (mens «Legg til» er på) for å sette inn et punkt.</p>
+    <div id="rt-summary" class="summary"></div>
+    <div class="scroll"><table id="rt-legs"></table></div>
+    <div class="actions">
+      <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
+      <button id="rt-reverse" type="button">Snu rute</button>
+      <button id="rt-save" type="button">Lagre</button>
+      <button id="rt-new" type="button">Ny rute</button>
+    </div>
+    <h3>Mine ruter</h3>
+    <ul id="rt-saved" class="list"></ul>
+  </div>
+</section>
+
+<!-- Sjømerke -->
+<section class="sheet" id="sheet-mark" aria-label="Sjømerke" hidden>
+  <div class="sheet-head"><h2 id="mk-title">Sjømerke</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body" id="mk-body"></div>
+</section>
+
+<!-- Kart -->
+<section class="sheet" id="sheet-layers" aria-label="Kart" hidden>
+  <div class="sheet-head"><h2>Kart</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
+    <fieldset class="choices" id="base-choices"><legend>Bakgrunnskart</legend></fieldset>
+    <label class="check"><input type="checkbox" id="ov-osm-seamarks"> OpenSeaMap-symboler oppå kartet</label>
+    <label class="check"><input type="checkbox" id="set-seamarks"> Trykkbare sjømerker og fyr</label>
+    <p class="hint" id="seamark-status">Zoom inn for å hente sjømerker.</p>
+    <div class="actions">
+      <button id="go-home" type="button">Gå til hjemmehavn</button>
+      <button id="open-school" type="button">Merkeskole</button>
+      <button id="clear-track" type="button">Slett spor</button>
+    </div>
+  </div>
+</section>
+
+<!-- Merkeskole -->
+<section class="sheet" id="sheet-school" aria-label="Merkeskole" hidden>
+  <div class="sheet-head"><h2>Merkeskole</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body" id="school-body"></div>
+</section>
+
+<!-- Innstillinger -->
+<section class="sheet" id="sheet-settings" aria-label="Innstillinger" hidden>
+  <div class="sheet-head"><h2>Innstillinger</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
+    <h3>Båt</h3>
+    <div class="row2">
+      <label class="field"><span>Dypgang (m)</span><input id="st-draft" type="number" inputmode="decimal" step="0.05" min="0.3" max="5"></label>
+      <label class="field"><span>Margin under kjøl (m)</span><input id="st-margin" type="number" inputmode="decimal" step="0.05" min="0" max="5"></label>
+    </div>
+    <p class="hint" id="st-mindepth"></p>
+    <div class="row2">
+      <label class="field"><span>Snittfart seil (kn)</span><input id="st-sail" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
+      <label class="field"><span>Fart for motor (kn)</span><input id="st-motorspeed" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
+    </div>
+    <div class="row2">
+      <label class="field"><span>Motor når vind under (m/s)</span><input id="st-motorbelow" type="number" inputmode="decimal" step="0.5" min="0" max="15"></label>
+      <label class="field"><span>Veipunkt nådd innen (m)</span><input id="st-arrival" type="number" inputmode="numeric" step="10" min="10" max="1000"></label>
+    </div>
+    <h3>Visning</h3>
+    <fieldset class="choices" id="theme-choices"><legend>Tema</legend>
+      <label><input type="radio" name="theme" value="auto"> Automatisk</label>
+      <label><input type="radio" name="theme" value="light"> Lyst</label>
+      <label><input type="radio" name="theme" value="dark"> Mørkt</label>
+      <label><input type="radio" name="theme" value="night"> Nattlys (rødt)</label>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="st-hit"> Vis ringer rundt trykkbare sjømerker</label>
+    <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på mens appen er åpen</label>
+    <h3>Hjemmehavn</h3>
+    <p class="hint" id="st-home"></p>
+    <div class="actions"><button id="st-sethome" type="button">Bruk kartsenteret som hjemmehavn</button></div>
+    <h3>Om</h3>
+    <p class="hint">Seilnav er et hjelpemiddel, ikke et sertifisert navigasjonssystem. Bruk det sammen med offisielle sjøkart og godt sjømannskap. Kurser er rettvisende (°R). Sjøkart © Kartverket. Sjømerkedata © OpenStreetMap-bidragsytere (OpenSeaMap).</p>
+  </div>
+</section>
+
+<div id="disclaimer" class="modal" hidden>
+  <div class="modal-card">
+    <h2>Velkommen om bord</h2>
+    <p>Seilnav er et hjelpemiddel. Det er ikke et sertifisert navigasjonssystem.</p>
+    <p>Ha alltid offisielle sjøkart eller godkjent kartplotter tilgjengelig, og hold utkikk.</p>
+    <button id="disclaimer-ok" class="primary" type="button">Forstått</button>
+  </div>
+</div>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
