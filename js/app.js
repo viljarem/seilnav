@@ -59,7 +59,7 @@ function makeBase(b) {
   return layer;
 }
 
-const APP_VERSION = '2026-12-18 · trinn 5';
+const APP_VERSION = '2026-12-18 · trinn 5b';
 let map, baseLayer, underLayer, osmSeamarks;
 const baseLayers = {};
 
@@ -136,9 +136,12 @@ function onPos(p) {
   const prev = boat.pos, prevTs = boat.ts;
 
   // Fart over grunn
-  let sog = (c.speed != null && c.speed >= 0) ? c.speed * MS_TO_KN : null;
-  if (sog == null && prev && now - prevTs >= 1000) sog = distanceNm(prev, pos) / ((now - prevTs) / 3.6e6);
-  if (sog != null && sog > 40) sog = null; // urimelig hopp i posisjonen – ignorer
+  // Farten telefonen selv måler (doppler) er pålitelig; fart regnet fra to posisjoner kan hoppe
+  let sog = (c.speed != null && c.speed >= 0 && c.speed * MS_TO_KN < 120) ? c.speed * MS_TO_KN : null;
+  if (sog == null && prev && now - prevTs >= 1000) {
+    const calc = distanceNm(prev, pos) / ((now - prevTs) / 3.6e6);
+    if (calc < 70) sog = calc; // større hopp er nesten alltid feil i posisjonen
+  }
   // Kurs over grunn
   let cog = (c.heading != null && !isNaN(c.heading) && (sog ?? 0) > 0.5) ? c.heading : null;
   if (cog == null && prev && distanceNm(prev, pos) * 1852 > 5) cog = bearing(prev, pos);
