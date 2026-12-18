@@ -3,12 +3,12 @@
 // Kartfliser lagres ikke ennå – offline-kart kommer i et senere trinn.
 // Værdata mellomlagres i appen (localStorage), ikke her.
 
-const CACHE = 'seilnav-app-v7';
+const CACHE = 'seilnav-app-v8';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js',
   'js/weather.js', 'js/tide.js', 'js/polar.js', 'js/sailing.js',
-  'js/routing.js', 'js/router-worker.js', 'data/depth-sunnhordland.json', 'data/depth-sunnhordland.bin.gz',
+  'js/routing.js', 'js/router-worker.js', 'data/depth/index.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];

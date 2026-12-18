@@ -83,6 +83,17 @@ export function checkRoute(wps, cfg) {
   return call({ type: 'check', wps, cfg });
 }
 
-/** Ligger punktet innenfor området med dybdedata? (grovt rektangel) */
-export const COVERAGE = { lat0: 59.452, lat1: 60.220, lon0: 4.519, lon1: 6.537, name: 'Sunnhordland' };
-export const covered = p => p.lat > COVERAGE.lat0 && p.lat < COVERAGE.lat1 && p.lng > COVERAGE.lon0 && p.lng < COVERAGE.lon1;
+/** Område med dybdedata: lastes fra indeksen over fliser. Før den er lastet brukes et grovt rektangel. */
+export const COVERAGE = { name: 'Vestlandet', lat0: 58.0, lat1: 63.8, lon0: 4.4, lon1: 9.2 };
+let depthIndex = null;
+fetch(new URL('../data/depth/index.json', import.meta.url)).then(r => r.ok ? r.json() : null).then(ix => {
+  if (!ix) return;
+  depthIndex = { ...ix, set: new Set(ix.tiles) };
+  COVERAGE.name = ix.name;
+}).catch(() => {});
+export const covered = p => {
+  if (!depthIndex) return p.lat > COVERAGE.lat0 && p.lat < COVERAGE.lat1 && p.lng > COVERAGE.lon0 && p.lng < COVERAGE.lon1;
+  const ix = depthIndex;
+  const y = Math.floor((ix.lat1 - p.lat) / ix.dlat), x = Math.floor((p.lng - ix.lon0) / ix.dlon);
+  return ix.set.has(`${Math.floor(y / ix.tileH)}_${Math.floor(x / ix.tileW)}`);
+};

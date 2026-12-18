@@ -39,7 +39,7 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 - **Dybdesjekk av egne ruter**: etapper som krysser land eller grunt vann, merkes i tabellen og med røde ringer i kartet.
 - Beregningen kjører i bakgrunnen (Web Worker) og tar vanligvis 1–3 sekunder.
 
-Dybdedataene ligger i `data/` som et rutenett på 25 × 25 m. Det bygges med `tools/build_depth.py` fra «Sjøkart – Dybdedata» (GML) for kommunene Stord, Bømlo, Fitjar, Tysnes, Kvinnherad, Sveio og Etne, lastet ned fra Geonorge. Flere områder kan legges til på samme måte.
+Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m celler), og et grovere nivå (ca. 100 m) for lange turer. Appen henter bare flisene den trenger. De bygges med `tools/build_tiles.py` fra «Sjøkart – Dybdedata» (GML) per kommune, lastet ned fra Geonorge. Fra trinn 6 dekker de alle kystkommunene i Rogaland, Vestland og Møre og Romsdal. Flere fylker kan legges til på samme måte.
 
 ## Trinn 4: slag på kryss-etapper
 
@@ -54,6 +54,12 @@ Dybdedataene ligger i `data/` som et rutenett på 25 × 25 m. Det bygges med `to
 - **Raskest eller komfort** byttes med ett trykk. Komfortruten regnes ut samtidig.
 - Egne ruter kan fortsatt tegnes («Tegn ruten selv» / «Rediger punkter»), og «Finn trygg rute» legger en beregnet rute mellom første og siste punkt.
 - Rettet: vær ble hentet for feil steder langs ruta (sikksakken kom ikke), hvitt felt nederst i hjemskjerm-appen på iPhone, og at nye versjoner kunne bli liggende i nettleserens lager i 10 minutter. Versjonen står under Innstillinger → Om.
+
+## Trinn 6: hele Vestlandet
+
+- Ruteberegning og dybdesjekk for hele kysten fra Sokndal til Smøla (Rogaland, Vestland og Møre og Romsdal).
+- Dybdedataene er delt i fliser som lastes ved behov, så appen ikke henter mer enn den trenger.
+- Lange turer (over ca. 90 km i utstrekning) regnes på et grovere rutenett (ca. 100 m) i midtdelen og fint rutenett nær start og mål. Trange sund unngås da på midtdelen.
 
 ## Ta i bruk på iPhone/iPad
 

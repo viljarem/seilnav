@@ -6,7 +6,7 @@ import { renderSchool } from './school.js';
 import { ensure, cached, windAt, oceanAt, compass, windColour, beaufortName, GRID_LAT, GRID_LNG } from './weather.js';
 import { tides, levelNow } from './tide.js';
 import { analyze, headline, explain, simulateRoute } from './sailing.js';
-import { weatherFor, bestRoute, checkRoute, coarseSnap, covered } from './routing.js';
+import { weatherFor, bestRoute, checkRoute, coarseSnap, covered, COVERAGE } from './routing.js';
 
 const L = window.L;
 const $ = id => document.getElementById(id);
@@ -59,7 +59,7 @@ function makeBase(b) {
   return layer;
 }
 
-const APP_VERSION = '2026-12-18 · trinn 5b';
+const APP_VERSION = '2026-12-18 · trinn 6';
 let map, baseLayer, underLayer, osmSeamarks;
 const baseLayers = {};
 
@@ -527,7 +527,7 @@ function renderRoute() {
   const bad = legChecks.filter(c => c && c.state !== 'ok').length;
   $('rt-depth').innerHTML = !has ? '' : bad
     ? `<div class="depth-warn"><b>${bad} etappe${bad > 1 ? 'r' : ''} krysser ${legChecks.some(c => c && c.state === 'land') ? 'land eller ' : ''}vann grunnere enn ${fmtM(minDepth())}.</b> Røde ringer i kartet viser hvor.${route.auto ? '' : ' Trykk «Finn trygg rute», eller flytt punktene.'}</div>`
-    : (legChecks.length === route.wps.length - 1 && legChecks.some(c => c.outside) ? '<p class="hint">Deler av ruten ligger utenfor området med dybdedata (Sunnhordland) og er ikke dybdesjekket.</p>' : '');
+    : (legChecks.length === route.wps.length - 1 && legChecks.some(c => c.outside) ? `<p class="hint">Deler av ruten ligger utenfor området med dybdedata (${COVERAGE.name}) og er ikke dybdesjekket.</p>` : '');
 
   $('rt-nav').textContent = nav.active ? 'Stopp navigasjon' : 'Start navigasjon';
   $('rt-nav').disabled = !has && !nav.active;
@@ -604,7 +604,7 @@ async function computeTrip() {
   const start = route.from, end = route.to;
   const status = $('br-status');
   if (!covered(start) || !covered(end)) {
-    status.textContent = 'Utenfor området med dybdedata (foreløpig Sunnhordland): ruten er en rett linje. Sjekk sjøkartet.';
+    status.textContent = `Utenfor området med dybdedata (foreløpig ${COVERAGE.name}): ruten er en rett linje. Sjekk sjøkartet.`;
     trip.alts = null;
     return;
   }
@@ -1096,7 +1096,7 @@ function renderSettings() {
   $('st-hit').checked = settings.showHitAreas;
   $('st-wake').checked = !!settings.wake;
   document.querySelectorAll('input[name=theme]').forEach(i => { i.checked = i.value === settings.theme; });
-  $('st-mindepth').textContent = `Minste dybde for ruter: ${(settings.draft + settings.margin).toFixed(2).replace('.', ',')} m. Ruter sjekkes mot Kartverkets dybdedata i Sunnhordland.`;
+  $('st-mindepth').textContent = `Minste dybde for ruter: ${(settings.draft + settings.margin).toFixed(2).replace('.', ',')} m. Ruter sjekkes mot Kartverkets dybdedata for ${COVERAGE.name}.`;
   $('st-home').textContent = `${settings.home.name || 'Hjemmehavn'}: ${fmtLat(settings.home.lat)} ${fmtLng(settings.home.lng)}`;
 }
 

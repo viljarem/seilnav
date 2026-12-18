@@ -7,19 +7,72 @@ import { polarSpeed } from './polar.js';
 
 const DEG = Math.PI / 180;
 const MS_TO_KN = 1.943844;
-let grid = null; // {meta, data: Uint8Array}
+// ---------- Dybdedata i fliser (lastes ved behov) ----------
+// Felles rutenett for hele landet, delt i fliser på 0,2° × 0,4°. Fint nivå 'f' (ca. 25 m) og
+// grovt nivå 'c' (4 × 4 celler, ca. 100 m) for lange turer. Se tools/build_tiles.py.
+let index = null;
+const tiles = new Map(); // 'f/60_3' → Promise<Uint8Array|null>
+const MAX_TILES = 64;
 
-async function loadGrid() {
-  if (grid) return grid;
-  const meta = await (await fetch('../data/depth-sunnhordland.json')).json();
-  const res = await fetch('../data/' + meta.file);
-  if (!res.ok) throw new Error('Fant ikke dybdedata');
-  const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
-  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
-  if (buf.length !== meta.width * meta.height) throw new Error('Dybdedata har feil størrelse');
-  grid = { meta, data: buf };
-  return grid;
+async function loadIndex() {
+  if (index) return index;
+  const r = await fetch('../data/depth/index.json');
+  if (!r.ok) throw new Error('Fant ikke dybdedata');
+  index = await r.json();
+  index.set = new Set(index.tiles);
+  return index;
 }
+
+function levelMeta(level) {
+  const f = level === 'c' ? index.coarse : 1;
+  return { level, lat1: index.lat1, lon0: index.lon0, dlat: index.dlat * f, dlon: index.dlon * f,
+    tileH: index.tileH / f, tileW: index.tileW / f, cellM: index.cellM * f };
+}
+
+function tile(level, key) {
+  const k = level + '/' + key;
+  if (tiles.has(k)) { const p = tiles.get(k); tiles.delete(k); tiles.set(k, p); return p; } // sist brukt sist
+  const p = !index.set.has(key) ? Promise.resolve(null) : (async () => {
+    const res = await fetch(`../data/depth/${level}/${key}.bin.gz`);
+    if (!res.ok) throw new Error('Kunne ikke hente dybdedata');
+    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  })();
+  tiles.set(k, p);
+  p.catch(() => tiles.delete(k));
+  while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value);
+  return p;
+}
+
+/** Utsnitt av rutenettet (globale celler x0..x1, y0..y1) som et selvstendig rutenett {meta, data}. */
+async function regionGrid(level, x0, y0, x1, y1) {
+  const M = levelMeta(level);
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  const data = new Uint8Array(W * H).fill(254);
+  const ty0 = Math.floor(y0 / M.tileH), ty1 = Math.floor(y1 / M.tileH);
+  const tx0 = Math.floor(x0 / M.tileW), tx1 = Math.floor(x1 / M.tileW);
+  const jobs = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    jobs.push(tile(level, `${ty}_${tx}`).then(t => {
+      if (!t) return;
+      const gx0 = tx * M.tileW, gy0 = ty * M.tileH;
+      const cx0 = Math.max(x0, gx0), cx1 = Math.min(x1, gx0 + M.tileW - 1);
+      const cy0 = Math.max(y0, gy0), cy1 = Math.min(y1, gy0 + M.tileH - 1);
+      for (let y = cy0; y <= cy1; y++) {
+        const src = (y - gy0) * M.tileW + (cx0 - gx0);
+        data.set(t.subarray(src, src + (cx1 - cx0 + 1)), (y - y0) * W + (cx0 - x0));
+      }
+    }));
+  }
+  await Promise.all(jobs);
+  return { meta: { ...M, lat1: M.lat1 - y0 * M.dlat, lon0: M.lon0 + x0 * M.dlon, width: W, height: H }, data };
+}
+
+const globalCell = (M, p) => ({ x: Math.floor((p.lng - M.lon0) / M.dlon), y: Math.floor((M.lat1 - p.lat) / M.dlat) });
+const hasData = p => {
+  const M = levelMeta('f'), c = globalCell(M, p);
+  return index.set.has(`${Math.floor(c.y / M.tileH)}_${Math.floor(c.x / M.tileW)}`);
+};
 
 // ---------- Geometri for rutenettet ----------
 const toCell = (m, lat, lng) => ({ x: Math.floor((lng - m.lon0) / m.dlon), y: Math.floor((m.lat1 - lat) / m.dlat) });
@@ -200,37 +253,67 @@ class Heap {
 // ---------- Ruteberegning ----------
 const NB = [[0, -1], [1, -2], [1, -1], [2, -1], [1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1], [-1, 0], [-2, -1], [-1, -1], [-1, -2]];
 
-function route(g, msg) {
-  const { meta } = g;
-  const { start, end, cfg, weather } = msg;
-  const sc = toCell(meta, start.lat, start.lng), ec = toCell(meta, end.lat, end.lng);
-  const inside = c => c.x >= 0 && c.y >= 0 && c.x < meta.width && c.y < meta.height;
-  if (!inside(sc) || !inside(ec)) return { ok: false, error: 'Start eller mål ligger utenfor området med dybdedata (Sunnhordland).' };
+const MAX_CELLS = 14e6; // største utsnitt (ca. 90 × 90 km med fine celler)
 
+/** Raskeste rute på ett nivå. Gir {ok, wps, pts (beregnede punkter), hours, notes} eller {ok:false}. */
+async function solve(level, start, end, cfg, weather, depart) {
+  const M = levelMeta(level);
+  const sc = globalCell(M, start), ec = globalCell(M, end);
   const minDm = Math.ceil(cfg.minDepth * 10 - 1e-9);
-  const buffer = Math.max(0, Math.round(cfg.bufferM / meta.cellM));
-  const ax = meta.dlon * 60 * Math.cos(((start.lat + end.lat) / 2) * DEG); // nm per celle øst–vest
-  const ay = meta.dlat * 60;                                               // nm per celle nord–sør
-
+  const buffer = Math.max(0, Math.round(cfg.bufferM / M.cellM));
+  const span = Math.max(Math.abs(ec.x - sc.x), Math.abs(ec.y - sc.y));
+  const minPad = level === 'c' ? 40 : 120;
+  let lastErr = null;
   for (const grow of [0.35, 0.9]) {
-    const span = Math.max(Math.abs(ec.x - sc.x), Math.abs(ec.y - sc.y));
-    const pad = Math.max(120, Math.round(span * grow));
-    const win = makeWindow(g, Math.min(sc.x, ec.x) - pad, Math.min(sc.y, ec.y) - pad, Math.max(sc.x, ec.x) + pad, Math.max(sc.y, ec.y) + pad, minDm, buffer);
-    const s0 = nearestFree(win, sc.x - win.x0, sc.y - win.y0);
-    const e0 = nearestFree(win, ec.x - win.x0, ec.y - win.y0);
+    let pad = Math.max(minPad, Math.round(span * grow));
+    const size = p => (Math.abs(ec.x - sc.x) + 2 * p + 1) * (Math.abs(ec.y - sc.y) + 2 * p + 1);
+    while (pad > minPad && size(pad) > MAX_CELLS) pad = Math.round(pad * 0.8);
+    if (size(pad) > MAX_CELLS) return { ok: false, tooBig: true };
+    const g = await regionGrid(level, Math.min(sc.x, ec.x) - pad, Math.min(sc.y, ec.y) - pad, Math.max(sc.x, ec.x) + pad, Math.max(sc.y, ec.y) + pad);
+    const { meta } = g;
+    const lsc = toCell(meta, start.lat, start.lng), lec = toCell(meta, end.lat, end.lng);
+    const ax = meta.dlon * 60 * Math.cos(((start.lat + end.lat) / 2) * DEG); // nm per celle øst–vest
+    const ay = meta.dlat * 60;                                               // nm per celle nord–sør
+    const win = makeWindow(g, 0, 0, meta.width - 1, meta.height - 1, minDm, buffer);
+    const s0 = nearestFree(win, lsc.x, lsc.y, level === 'c' ? 40 : 80);
+    const e0 = nearestFree(win, lec.x, lec.y, level === 'c' ? 40 : 80);
     if (!s0) return { ok: false, error: 'Fant ikke farbart vann innen 2 km fra startpunktet. Ligger det langt inne på land? Hold fingeren på sjøen der du vil starte, og velg «Legg til punkt».' };
     if (!e0) return { ok: false, error: 'Målet ligger på land eller for langt fra farbart vann. Hold fingeren på sjøen der du vil, og velg «Seil hit» på nytt.' };
-    const res = astar(win, s0, e0, ax, ay, meta, cfg, weather, msg.depart);
+    const res = astar(win, s0, e0, ax, ay, meta, cfg, weather, depart);
     if (res) {
-      const pts = simplify(win, res.path).map(([x, y]) => toLatLng(meta, x + win.x0, y + win.y0));
+      const pts = simplify(win, res.path).map(([x, y]) => toLatLng(meta, x, y));
       const notes = [];
       if (s0.d > 0) notes.push(`Startpunktet ligger i grunt vann eller for nær land – beregningen starter ${Math.round(s0.d * meta.cellM)} m unna.`);
       if (e0.d > 0) notes.push(`Målet ligger i grunt vann eller for nær land – ruten ender ${Math.round(e0.d * meta.cellM)} m unna.`);
       const wps = [{ lat: start.lat, lng: start.lng }, ...pts.slice(s0.d > 0 ? 0 : 1, e0.d > 0 ? pts.length : -1), { lat: end.lat, lng: end.lng }];
-      return { ok: true, wps, hours: res.hours, explored: res.explored, notes };
+      return { ok: true, wps, pts, hours: res.hours, explored: res.explored, notes };
     }
+    lastErr = 'Fant ingen farbar rute mellom punktene med denne dypgangen og avstanden fra land.';
   }
-  return { ok: false, error: 'Fant ingen farbar rute mellom punktene med denne dypgangen og avstanden fra land.' };
+  return { ok: false, error: lastErr };
+}
+
+async function route(msg) {
+  const { start, end, cfg, weather, depart } = msg;
+  await loadIndex();
+  if (!hasData(start) || !hasData(end)) return { ok: false, error: `Start eller mål ligger utenfor området med dybdedata (${index.name}).` };
+  const fine = await solve('f', start, end, cfg, weather, depart);
+  if (fine.ok || !fine.tooBig) return fine;
+
+  // Lang tur: midtdelen på grovt rutenett (ca. 100 m), endene på fint rutenett
+  const coarse = await solve('c', start, end, cfg, weather, depart);
+  if (!coarse.ok) return coarse.tooBig ? { ok: false, error: 'Turen er for lang til å beregnes i ett. Del den opp med et punkt underveis.' } : coarse;
+  const P = coarse.pts;
+  const notes = ['Lang tur: midtdelen er beregnet på et grovere rutenett (ca. 100 m), så trange sund er unngått der.'];
+  if (P.length < 4) return { ...coarse, notes: [...notes, ...coarse.notes] };
+  const p1 = P[1], p2 = P[P.length - 2];
+  const a = await solve('f', start, p1, cfg, weather, depart);
+  const b = await solve('f', p2, end, cfg, weather, depart + coarse.hours * 3.6e6 * 0.8);
+  const head = a.ok ? a.wps.slice(0, -1) : [coarse.wps[0], ...P.slice(0, 1)];
+  const tail = b.ok ? b.wps.slice(1) : [...P.slice(-1), coarse.wps[coarse.wps.length - 1]];
+  if (a.ok) notes.push(...a.notes.filter(n => n.startsWith('Start')));
+  if (b.ok) notes.push(...b.notes.filter(n => n.startsWith('Målet')));
+  return { ok: true, wps: [...head, ...P.slice(1, -1), ...tail], hours: coarse.hours, notes };
 }
 
 function astar(win, s0, e0, ax, ay, meta, cfg, weather, depart) {
@@ -342,23 +425,34 @@ function simplify(win, path) {
 }
 
 /** Sjekk en manuell rute: hvilke etapper krysser land, grunt vann eller sikkerhetssonen? */
-function check(g, msg) {
-  const { meta } = g;
+async function check(msg) {
+  await loadIndex();
+  const M = levelMeta('f');
   const minDm = Math.ceil(msg.cfg.minDepth * 10 - 1e-9);
   const legs = [];
   for (let i = 1; i < msg.wps.length; i++) {
-    const a = toCell(meta, msg.wps[i - 1].lat, msg.wps[i - 1].lng), b = toCell(meta, msg.wps[i].lat, msg.wps[i].lng);
+    const a = globalCell(M, msg.wps[i - 1]), b = globalCell(M, msg.wps[i]);
     const n = Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) * 2) || 1;
-    let state = 'ok', at = null, outside = false;
+    const cells = [];
+    const keys = new Set();
     for (let k = 0; k <= n; k++) {
       const x = Math.floor(a.x + (b.x - a.x) * k / n + 0.5), y = Math.floor(a.y + (b.y - a.y) * k / n + 0.5);
-      if (x < 0 || y < 0 || x >= meta.width || y >= meta.height) { outside = true; continue; }
-      const v = g.data[y * meta.width + x];
+      const key = `${Math.floor(y / M.tileH)}_${Math.floor(x / M.tileW)}`;
+      cells.push([x, y, key, k]);
+      keys.add(key);
+    }
+    const loaded = new Map();
+    await Promise.all([...keys].map(async key => loaded.set(key, await tile('f', key))));
+    let state = 'ok', at = null, outside = false;
+    for (const [x, y, key, k] of cells) {
+      const t = loaded.get(key);
+      if (!t) { outside = true; continue; }
+      const v = t[(y % M.tileH) * M.tileW + (x % M.tileW)];
       // ignorer de første/siste 60 m (havn og brygge)
-      const fromEnd = Math.min(k, n - k) / 2 * meta.cellM;
+      const fromEnd = Math.min(k, n - k) / 2 * M.cellM;
       if (fromEnd < 60) continue;
-      if (v === 255) { state = 'land'; at = toLatLng(meta, x, y); break; }
-      if (v < minDm && state === 'ok') { state = 'shallow'; at = toLatLng(meta, x, y); }
+      if (v === 255) { state = 'land'; at = toLatLng(M, x, y); break; }
+      if (v < minDm && state === 'ok') { state = 'shallow'; at = toLatLng(M, x, y); }
     }
     legs.push({ state, at, outside });
   }
@@ -368,9 +462,8 @@ function check(g, msg) {
 self.onmessage = async e => {
   const msg = e.data;
   try {
-    const g = await loadGrid();
     const t = performance.now();
-    const res = msg.type === 'route' ? route(g, msg) : msg.type === 'check' ? check(g, msg) : { ok: true };
+    const res = msg.type === 'route' ? await route(msg) : msg.type === 'check' ? await check(msg) : { ok: true };
     res.ms = Math.round(performance.now() - t);
     self.postMessage({ id: msg.id, ...res });
   } catch (err) {
