@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS = {
   perf: 0.9,            // ytelse i forhold til polardiagrammet (turseiling med last)
   wxWind: true,         // vindpiler i kartet
   wxCur: false,         // strømpiler i kartet
+  showTacks: true,      // vis slag som stiplet sikksakk på etapper som må krysses
   obsWind: { on: false, dir: '', ms: '' }, // egen observert vind til seilassistenten
   home: { lat: 59.8170, lng: 5.5300, zoom: 13, name: 'Rommetveit båtlag, Stord' },
 };

@@ -116,6 +116,7 @@ export function analyze(from, to, wind, cur, s, currentCog = null) {
     label: upwind ? 'kryss' : downwind ? 'lens med jibber' : 'to baug',
     laylines: [pair.stb.cog, pair.port.cog],
     stb: pair.stb, port: pair.port,
+    ta: pair.ta, tb: pair.tb,
   };
 }
 
@@ -206,8 +207,64 @@ export function simulateRoute(wps, start, s, sample, segNm = 1) {
       labels[lab] = (labels[lab] || 0) + h;
     }
     label = Object.entries(labels).sort((x, y) => y[1] - x[1])[0][0];
+    // Slag på etappen: vind og strøm midt på etappen, midt i etappetiden
+    let tack = null;
+    if (weather) {
+      const mid = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+      const { wind, cur } = sample(mid.lat, mid.lng, t + hours / 2 * 3.6e6);
+      if (wind) {
+        const an = analyze(a, b, wind, cur, s);
+        if (an.mode === 'tack') tack = tackPlan(a, b, an, defaultHalfWidth(d));
+      }
+    }
     t += hours * 3.6e6;
-    legs.push({ hours, eta: new Date(t), label, wind: legWind, weather, dist: d });
+    legs.push({ hours, eta: new Date(t), label, wind: legWind, weather, dist: d, tack });
   }
   return legs;
+}
+
+/** Halv bredde (nm) på korridoren vi krysser innenfor, ut fra etappelengden. */
+export const defaultHalfWidth = d => Math.min(0.5, Math.max(0.1, d * 0.15));
+
+/**
+ * Lager en sikksakk-plan for en etappe som må krysses (eller lenses med jibber).
+ * an = analyze(a, b, …) med mode 'tack'. halfW = største avstand ut fra etappelinjen (nm).
+ * Fart over grunn (med strøm) brukes, så sikksakken ender nøyaktig i b.
+ * Returnerer { maneuver, count, path: [{lat,lng}…], halfW, make(w) }.
+ */
+export function tackPlan(a, b, an, halfW) {
+  // variant: 'mid' = sikksakk på begge sider av linjen, 'A'/'B' = bare på den ene siden
+  const make = (w, variant = 'mid') => {
+    const D = an.dist;
+    const A0 = an.stb.vmc >= an.port.vmc ? an.stb : an.port; // første baug: den med best framdrift
+    const B0 = A0 === an.stb ? an.port : an.stb;
+    const tOf = o => (o === an.stb ? an.ta : an.tb) * D;
+    const n = vec(an.btw + 90, 1);
+    const crossA = Math.abs(dot(A0.g, n)) * tOf(A0); // sideveis utslag om hele A-baugen seiles først
+    const boards = [];
+    let count;
+    if (crossA <= w * 1.5 && variant !== 'B') { boards.push([A0, tOf(A0)], [B0, tOf(B0)]); count = 1; }
+    else if (crossA <= w * 1.5) { boards.push([B0, tOf(B0)], [A0, tOf(A0)]); count = 1; }
+    else if (variant === 'mid') {
+      const k = Math.max(1, Math.ceil(crossA / (2 * w)));
+      boards.push([A0, tOf(A0) / (2 * k)]);
+      for (let i = 0; i < k; i++) { boards.push([B0, tOf(B0) / k]); boards.push([A0, tOf(A0) / (i === k - 1 ? 2 * k : k)]); }
+      count = 2 * k;
+    } else {
+      const k = Math.max(1, Math.ceil(crossA / (2 * w)));
+      const [X, Y] = variant === 'A' ? [A0, B0] : [B0, A0];
+      for (let i = 0; i < k; i++) { boards.push([X, tOf(X) / k]); boards.push([Y, tOf(Y) / k]); }
+      count = 2 * k - 1;
+    }
+    const cosLat = Math.cos(r(a.lat));
+    let e = 0, nn = 0;
+    const path = [{ lat: a.lat, lng: a.lng }];
+    for (const [o, h] of boards) {
+      e += o.g[0] * h; nn += o.g[1] * h;
+      path.push({ lat: a.lat + nn / 60, lng: a.lng + e / (60 * cosLat) });
+    }
+    path[path.length - 1] = { lat: b.lat, lng: b.lng };
+    return { maneuver: an.maneuver, count, path, halfW: w, variant, make };
+  };
+  return make(halfW);
 }

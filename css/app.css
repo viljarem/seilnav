@@ -2,7 +2,7 @@
 :root {
   --brand: #0b3d6b; --brand-ink: #ffffff;
   --bg: #ffffff; --panel: #ffffff; --ink: #0d1b2a; --muted: #566676; --line: #d6dde5;
-  --accent: #c2185b; --ok: #15803d; --warn: #b45309; --danger: #c62828;
+  --accent: #c2185b; --tack: #1d4ed8; --ok: #15803d; --warn: #b45309; --danger: #c62828;
   --btn: #eef2f6; --btn-ink: #0d1b2a; --edge: #ffffff;
   --shadow: 0 -6px 24px rgba(10, 30, 50, .18);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -11,7 +11,7 @@
 :root[data-theme=dark] {
   --brand: #0e2236; --brand-ink: #e6edf3;
   --bg: #0b1622; --panel: #111f2e; --ink: #e6edf3; --muted: #93a4b5; --line: #24384d;
-  --accent: #ff5fae; --ok: #4ade80; --warn: #fbbf24; --danger: #f87171;
+  --accent: #ff5fae; --tack: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --danger: #f87171;
   --btn: #1b2d40; --btn-ink: #e6edf3;
   --shadow: 0 -6px 24px rgba(0, 0, 0, .5);
   color-scheme: dark;
@@ -19,7 +19,7 @@
 :root[data-theme=night] {
   --brand: #000; --brand-ink: #ff4433;
   --bg: #000; --panel: #070000; --ink: #ff4433; --muted: #b3261e; --line: #3d0a06;
-  --accent: #ff4433; --ok: #ff4433; --warn: #ff4433; --danger: #ff4433;
+  --accent: #ff4433; --tack: #ff8866; --ok: #ff4433; --warn: #ff4433; --danger: #ff4433;
   --btn: #1a0402; --btn-ink: #ff4433; --edge: #000000;
   --shadow: none;
   color-scheme: dark;

@@ -41,6 +41,12 @@ Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, 
 
 Dybdedataene ligger i `data/` som et rutenett på 25 × 25 m. Det bygges med `tools/build_depth.py` fra «Sjøkart – Dybdedata» (GML) for kommunene Stord, Bømlo, Fitjar, Tysnes, Kvinnherad, Sveio og Etne, lastet ned fra Geonorge. Flere områder kan legges til på samme måte.
 
+## Trinn 4: slag på kryss-etapper
+
+- **Slag i kartet** (valgfritt, under **Kart**): etapper som må krysses eller lenses med jibber, får en blå stiplet sikksakk som viser omtrent hvordan du krysser. I områder med dybdedata krympes eller flyttes sikksakken til én side, så den ikke går over land eller grunner. Er sundet for smalt, merkes etappen «trangt».
+- **Etappelisten** viser omtrent hvor mange slag eller jibber hver etappe trenger.
+- **Vind i grader** i toppfeltet, for eksempel «Vind SSØ 158° 5 m/s».
+
 ## Ta i bruk på iPhone/iPad
 
 1. Slå på GitHub Pages: repoets **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**.

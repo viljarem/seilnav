@@ -238,7 +238,59 @@ function drawRoute() {
     m.on('dragend', () => { saveRoute(); renderRoute(); updateNav(); });
     m.on('click', () => wpPopup(i, m));
   });
+  scheduleTacks();
 }
+
+// ---------- Slag på kryss-etapper (valgfri sikksakk i kartet) ----------
+let tackLayer, tackTimer, tackRun = 0, tackInfo = [];
+const getTackColour = () => getComputedStyle(document.documentElement).getPropertyValue('--tack').trim() || '#1d4ed8';
+function scheduleTacks() {
+  clearTimeout(tackTimer);
+  tackTimer = setTimeout(updateTacks, 300);
+}
+async function updateTacks() {
+  if (!map) return;
+  if (!tackLayer) tackLayer = L.layerGroup().addTo(map);
+  const run = ++tackRun;
+  const wps = route.wps.map(w => ({ lat: w.lat, lng: w.lng }));
+  if (wps.length < 2) { tackLayer.clearLayers(); tackInfo = []; return; }
+  want(routeSamplePoints(wps), scheduleTacks);
+  const dep = Math.max(Date.now(), route.departure ? new Date(route.departure).getTime() : Date.now());
+  const legs = simulateRoute(wps, dep, sailCfg(), (la, ln, t) => conditions(la, ln, t));
+  const info = [];
+  for (let k = 0; k < legs.length; k++) {
+    let p = legs[k].tack;
+    if (!p) { info.push(null); continue; }
+    // Krymp korridoren til sikksakken ikke går over land eller grunner (der vi har dybdedata)
+    let tight = false;
+    const legBad = legChecks[k] && legChecks[k].state !== 'ok';
+    if (!legBad && p.path.some(covered)) {
+      let ok = false;
+      const base = p, w0 = p.halfW;
+      search: for (const w of [w0, w0 / 2, w0 / 4, w0 / 8]) for (const v of ['mid', 'A', 'B']) {
+        p = base.make(w, v);
+        const res = await checkRoute(p.path, routeCfg('fast')).catch(() => null);
+        if (run !== tackRun) return;
+        ok = !res || !res.ok || res.legs.every(l => l.state === 'ok');
+        if (ok) break search;
+      }
+      tight = !ok;
+      if (tight) p = legs[k].tack; // for smalt: tegn standardplanen, kryss etter sjøkartet
+    }
+    info.push({ ...p, tight });
+  }
+  if (run !== tackRun) return;
+  tackInfo = info;
+  tackLayer.clearLayers();
+  if (settings.showTacks) {
+    const colour = getTackColour();
+    for (const p of info) if (p) L.polyline(p.path.map(w => [w.lat, w.lng]), { color: colour, weight: 3, dashArray: '6 7', opacity: 0.9, interactive: false }).addTo(tackLayer);
+  }
+  if (openId === 'sheet-route') renderRoute();
+}
+const tackText = p => !p ? '' : p.maneuver === 'slå'
+  ? `, ca. ${p.count} slag${p.tight ? ' (trangt)' : ''}`
+  : `, ca. ${p.count} jibb${p.count === 1 ? '' : 'er'}${p.tight ? ' (trangt)' : ''}`;
 
 function wpPopup(i, marker) {
   const w = route.wps[i];
@@ -423,10 +475,16 @@ function renderRoute() {
       const chk = legChecks[k];
       const warn = chk && chk.state !== 'ok' ? ` <span class="warn-tag">${chk.state === 'land' ? 'over land' : 'grunt'}</span>` : '';
       return `<tr class="${nav.active && nav.idx === l.to ? 'current' : ''}"><td>${l.from + 1} → ${l.to + 1}${warn}</td><td>${fmtDeg(l.crs)}</td><td>${fmtNm(l.dist)}</td>` +
-        (useWx ? `<td>${w.wind ? `${Math.round(w.wind.ms)} m/s ${compass(w.wind.dir)}` : '–'}</td><td>${esc(w.label)}</td><td>${fmtDuration(w.hours)}</td><td>${fmtTime(w.eta)}</td>`
+        (useWx ? `<td>${w.wind ? `${Math.round(w.wind.ms)} m/s ${compass(w.wind.dir)}` : '–'}</td><td>${esc(w.label + (w.tack ? tackText(tackInfo[k] || w.tack) : ''))}</td><td>${fmtDuration(w.hours)}</td><td>${fmtTime(w.eta)}</td>`
           : `<td>${fmtDuration(l.hours)}</td><td>${fmtTime(l.eta)}</td>`) + '</tr>';
     }).join('') +
     '</tbody>' : '';
+  const anyTack = useWx && wx.some(l => l.tack);
+  $('rt-tackhint').innerHTML = anyTack
+    ? (settings.showTacks
+      ? '<p class="hint">Blå stiplet sikksakk viser omtrent hvordan du krysser på etapper mot vinden. Tiden er den samme med færre, lengre slag. «Trangt» betyr at sundet er for smalt til å tegne slagene sikkert – kryss etter sjøkartet.</p>'
+      : '<p class="hint">Noen etapper må krysses. Slå på «Vis slag» under Kart for å se slagene som sikksakk.</p>')
+    : '';
 
   const bad = legChecks.filter(c => c && c.state !== 'ok').length;
   $('rt-depth').innerHTML = route.wps.length < 2 ? '' : bad
@@ -547,7 +605,7 @@ function renderBest() {
   el.innerHTML = card(best.fast, 'fast', 'Fart (oransje)', '#ea580c') +
     (same ? '<p class="hint">Komfortruten ble den samme – det er ingen sterk vind, store bølger eller lange kryss å unngå.</p>'
       : card(best.comfort, 'comfort', 'Komfort (grønn)', '#0d9488', `<div class="hint">Unngår vind over ${fmtKn(settings.comfortWind)} m/s, bølger over ${fmtKn(settings.comfortWave)} m og lange kryss der det lønner seg.</div>`)) +
-    `<p class="hint">${best.noWx ? 'Uten værdata: korteste trygge rute ved fast fart. ' : ''}Ruten holder minst ${fmtM(minDepth())} dybde (sjøkartnull) og ${settings.bufferM} m fra land, skjær og grunner. Kryss mot vinden vises som rette linjer – du krysser innenfor dem. Sjekk alltid mot sjøkartet, særlig i trange sund.</p>`;
+    `<p class="hint">${best.noWx ? 'Uten værdata: korteste trygge rute ved fast fart. ' : ''}Ruten holder minst ${fmtM(minDepth())} dybde (sjøkartnull) og ${settings.bufferM} m fra land, skjær og grunner. Kryss mot vinden vises som rette linjer. Velger du ruten, viser blå stiplet sikksakk omtrent hvordan du krysser. Sjekk alltid mot sjøkartet, særlig i trange sund.</p>`;
 }
 
 function useBest(key) {
@@ -676,7 +734,7 @@ function renderInstruments(n) {
   const here = boat.pos || (map && map.getCenter());
   if (here) {
     const w = conditions(here.lat, here.lng, Date.now()).wind;
-    h += cell(boat.pos ? 'Vind' : 'Vind (kart)', w ? `${Math.round(w.ms)} ${compass(w.dir)}` : '–', w ? 'm/s' : '');
+    h += cell(`${boat.pos ? 'Vind' : 'Vind (kart)'}${w ? ' ' + compass(w.dir) : ''}`, w ? fmtDeg(w.dir) : '–', w ? `${Math.round(w.ms)} m/s` : '');
   }
   if (n && !n.waiting) {
     const xteAbs = Math.abs(n.xte ?? 0);
@@ -1117,6 +1175,8 @@ function bindUi() {
   });
   $('set-seamarks').checked = settings.seamarks;
   $('set-seamarks').addEventListener('change', e => { settings.seamarks = e.target.checked; saveSettings(settings); refreshSeamarks(); });
+  $('set-tacks').checked = settings.showTacks;
+  $('set-tacks').addEventListener('change', e => { settings.showTacks = e.target.checked; saveSettings(settings); updateTacks(); });
   $('go-home').addEventListener('click', () => { setFollow(false); map.setView([settings.home.lat, settings.home.lng], settings.home.zoom || 13); closeSheets(); });
   $('open-school').addEventListener('click', () => { $('school-body').innerHTML = renderSchool(); openSheet('sheet-school'); });
   let clearArmed = 0;
