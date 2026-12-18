@@ -47,6 +47,14 @@ Dybdedataene ligger i `data/` som et rutenett på 25 × 25 m. Det bygges med `to
 - **Etappelisten** viser omtrent hvor mange slag eller jibber hver etappe trenger.
 - **Vind i grader** i toppfeltet, for eksempel «Vind SSØ 158° 5 m/s».
 
+## Trinn 5: enklere turplanlegging
+
+- **Seil hit**: hold fingeren på kartet der du vil, og trykk **Seil hit**. Appen lager en tur fra båten (eller hjemmehavna uten GPS) og finner trygg rute med en gang. Trykk **Start navigasjon**.
+- **Seil eller motor** for hver tur. Med motor regnes fart fra motorfarten med strøm, uten kryss.
+- **Raskest eller komfort** byttes med ett trykk. Komfortruten regnes ut samtidig.
+- Egne ruter kan fortsatt tegnes («Tegn ruten selv» / «Rediger punkter»), og «Finn trygg rute» legger en beregnet rute mellom første og siste punkt.
+- Rettet: vær ble hentet for feil steder langs ruta (sikksakken kom ikke), hvitt felt nederst i hjemskjerm-appen på iPhone, og at nye versjoner kunne bli liggende i nettleserens lager i 10 minutter. Versjonen står under Innstillinger → Om.
+
 ## Ta i bruk på iPhone/iPad
 
 1. Slå på GitHub Pages: repoets **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**.

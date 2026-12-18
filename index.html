@@ -78,34 +78,47 @@
 
 <!-- Rute -->
 <section class="sheet" id="sheet-route" aria-label="Rute" hidden>
-  <div class="sheet-head"><h2>Rute</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-head"><h2 id="rt-title">Tur</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body">
-    <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
-    <div class="row2">
-      <label class="field"><span>Avreise</span><input id="rt-dep" type="datetime-local"></label>
-      <label class="field"><span>Snittfart (kn)</span><input id="rt-speed" type="number" inputmode="decimal" min="0.5" max="20" step="0.1"></label>
+    <div id="rt-empty" class="empty" hidden>
+      <p><b>Hold fingeren på kartet</b> der du vil, og velg <b>Seil hit</b>. Appen finner en trygg rute fra der du er.</p>
+      <div class="actions"><button id="rt-draw" type="button">Tegn ruten selv</button></div>
     </div>
-    <button id="rt-add" class="toggle" type="button" aria-pressed="false">Legg til punkter: trykk i kartet</button>
-    <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit. Trykk på rutelinja (mens «Legg til» er på) for å sette inn et punkt.</p>
-    <div id="rt-summary" class="summary"></div>
-    <div class="scroll"><table id="rt-legs"></table></div>
-    <div id="rt-tackhint"></div>
-    <div id="rt-depth"></div>
-    <div class="actions">
-      <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
-      <button id="rt-reverse" type="button">Snu rute</button>
-      <button id="rt-save" type="button">Lagre</button>
-      <button id="rt-new" type="button">Ny rute</button>
+    <div id="rt-main">
+      <p class="fromto" id="rt-fromto"></p>
+      <div class="segrow">
+        <div class="seg" role="radiogroup" aria-label="Fremdrift" id="rt-mode">
+          <button type="button" role="radio" data-v="sail">Seil</button>
+          <button type="button" role="radio" data-v="motor">Motor</button>
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Rutevalg" id="rt-pref">
+          <button type="button" role="radio" data-v="fast">Raskest</button>
+          <button type="button" role="radio" data-v="comfort">Komfort</button>
+        </div>
+      </div>
+      <div id="rt-summary" class="summary"></div>
+      <div class="actions big">
+        <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
+      </div>
+      <p class="hint" id="br-status" role="status"></p>
+      <div id="rt-depth"></div>
+      <label class="field dep"><span>Avreise (tom = nå)</span><input id="rt-dep" type="datetime-local"></label>
+      <div class="actions">
+        <button id="rt-add" type="button" aria-pressed="false">Rediger punkter</button>
+        <button id="br-run" type="button">Finn trygg rute</button>
+        <button id="rt-reverse" type="button">Snu</button>
+        <button id="rt-save" type="button">Lagre</button>
+        <button id="rt-new" type="button">Ny tur</button>
+      </div>
+      <details id="rt-details">
+        <summary>Etapper og detaljer</summary>
+        <div class="scroll"><table id="rt-legs"></table></div>
+        <div id="rt-tackhint"></div>
+        <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
+        <label class="field"><span>Snittfart uten værdata (kn)</span><input id="rt-speed" type="number" inputmode="decimal" min="0.5" max="20" step="0.1"></label>
+        <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit.</p>
+      </details>
     </div>
-    <h3>Beregn beste rute</h3>
-    <p class="hint">Finner raskeste trygge vei fra første til siste punkt, med vind, strøm, dybde og avstand fra land. Bruker avreisetiden over. Foreløpig i Sunnhordland.</p>
-    <label class="check"><input type="checkbox" id="br-fromboat"> Start fra båtens posisjon</label>
-    <div class="actions">
-      <button id="br-run" type="button" class="primary">Beregn beste rute</button>
-      <button id="br-undo" type="button" hidden>Angre bytte</button>
-    </div>
-    <p class="hint" id="br-status" role="status"></p>
-    <div id="br-result"></div>
     <h3>Mine ruter</h3>
     <ul id="rt-saved" class="list"></ul>
   </div>
@@ -179,6 +192,7 @@
     <p class="hint" id="st-home"></p>
     <div class="actions"><button id="st-sethome" type="button">Bruk kartsenteret som hjemmehavn</button></div>
     <h3>Om</h3>
+    <p class="hint">Versjon <span id="app-version"></span>.</p>
     <p class="hint">Seilnav er et hjelpemiddel, ikke et sertifisert navigasjonssystem. Bruk det sammen med offisielle sjøkart og godt sjømannskap. Kurser er rettvisende (°R). Sjøkart © Kartverket. Sjømerkedata © OpenStreetMap-bidragsytere (OpenSeaMap).</p>
   </div>
 </section>

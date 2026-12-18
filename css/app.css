@@ -26,8 +26,10 @@
 }
 
 * { box-sizing: border-box; min-width: 0; }
-html, body { height: 100%; }
+html { height: 100%; background: var(--panel); }
+/* position: fixed fyller hele skjermen også i hjemskjerm-appen på iPhone (100 % blir for kort der) */
 body {
+  position: fixed; inset: 0;
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.45 var(--font); overflow: hidden;
   display: grid; grid-template-rows: auto 1fr auto;
@@ -257,3 +259,28 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 .best-card button { min-height: 44px; border-radius: 10px; border: 0; font-weight: 700; margin-top: 4px; }
 :root[data-theme=night] .best-card { border-color: var(--ink); }
 :root[data-theme=night] .best-head b { color: var(--ink); }
+
+/* ---------- Tur (rutearket) ---------- */
+[hidden] { display: none !important; }
+.fromto { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 6px 0 10px; font-size: 15px; }
+.fromto b { font-weight: 600; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; margin: 8px 0; background: var(--btn); border-radius: 12px; }
+.seg button { min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--btn-ink); font-weight: 600; font-size: 15px; cursor: pointer; }
+.seg button[aria-checked=true] { background: var(--panel); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+:root[data-theme=night] .seg button[aria-checked=true] { background: #000; outline: 1px solid var(--accent); }
+.actions.big button { flex: 1; min-height: 54px; font-size: 18px; font-weight: 700; }
+.field.dep { margin-top: 10px; }
+.empty { padding: 8px 0; font-size: 16px; }
+details { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 6px; }
+details summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; color: var(--muted); }
+.leaflet-popup-content .popup-actions .primary { font-weight: 700; }
+.segrow { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.segrow .seg { flex: 1 1 150px; }
+.seg button { font-size: 14px; padding: 0 4px; white-space: nowrap; }
+#sheet-route .summary { margin: 4px 0; gap: 6px; }
+#sheet-route .summary div { padding: 6px 8px; }
+#sheet-route .summary b { font-size: 18px; }
+#sheet-route .fromto { margin: 2px 0 4px; }
+#sheet-route .actions.big { margin-top: 6px; }
+#sheet-route { max-height: 56vh; }
+@media (min-width: 820px) { #sheet-route { max-height: calc(100vh - 200px); } }

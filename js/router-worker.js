@@ -218,8 +218,8 @@ function route(g, msg) {
     const win = makeWindow(g, Math.min(sc.x, ec.x) - pad, Math.min(sc.y, ec.y) - pad, Math.max(sc.x, ec.x) + pad, Math.max(sc.y, ec.y) + pad, minDm, buffer);
     const s0 = nearestFree(win, sc.x - win.x0, sc.y - win.y0);
     const e0 = nearestFree(win, ec.x - win.x0, ec.y - win.y0);
-    if (!s0) return { ok: false, error: 'Fant ikke farbart vann nær startpunktet.' };
-    if (!e0) return { ok: false, error: 'Fant ikke farbart vann nær målet.' };
+    if (!s0) return { ok: false, error: 'Fant ikke farbart vann innen 2 km fra startpunktet. Ligger det langt inne på land? Hold fingeren på sjøen der du vil starte, og velg «Legg til punkt».' };
+    if (!e0) return { ok: false, error: 'Målet ligger på land eller for langt fra farbart vann. Hold fingeren på sjøen der du vil, og velg «Seil hit» på nytt.' };
     const res = astar(win, s0, e0, ax, ay, meta, cfg, weather, msg.depart);
     if (res) {
       const pts = simplify(win, res.path).map(([x, y]) => toLatLng(meta, x + win.x0, y + win.y0));

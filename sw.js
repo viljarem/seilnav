@@ -3,7 +3,7 @@
 // Kartfliser lagres ikke ennå – offline-kart kommer i et senere trinn.
 // Værdata mellomlagres i appen (localStorage), ikke her.
 
-const CACHE = 'seilnav-app-v5';
+const CACHE = 'seilnav-app-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js',
@@ -27,7 +27,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // eksterne data går rett til nettet
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' }) // spør alltid serveren (GitHub Pages lar nettleseren mellomlagre i 10 min)
       .then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
         return res;

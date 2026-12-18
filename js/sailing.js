@@ -62,9 +62,9 @@ export function analyze(from, to, wind, cur, s, currentCog = null) {
   const btw = bearing(from, to), dist = distanceNm(from, to);
   const u = vec(btw, 1);
   const base = { btw, dist, wind, cur };
-  if (!wind) return { ...base, mode: 'nowind' };
+  if (!wind && !s.forceMotor) return { ...base, mode: 'nowind' };
 
-  if (wind.ms < s.motorBelow) {
+  if (s.forceMotor || wind.ms < s.motorBelow) {
     const m = steerFor(btw, s.motorSpeed, cur) || { heading: btw, cog: btw, sog: s.motorSpeed, vmc: s.motorSpeed };
     return { ...base, mode: 'motor', heading: m.heading, cog: m.cog, sog: m.sog, bs: s.motorSpeed, eff: Math.max(0.3, m.vmc), label: 'motor' };
   }
@@ -124,8 +124,8 @@ const sideName = side => side === 'stb' ? 'styrbord halse' : 'babord halse';
 
 /** Kort anbefaling for panelet. */
 export function headline(a) {
-  if (a.mode === 'nowind') return { main: 'Ingen vinddata', sub: 'Henter varsel …' };
-  if (a.mode === 'motor') return { main: `Styr ${fmtDeg(a.heading)}`, tag: 'motor', sub: `For lite vind (${f1(a.wind.ms)} m/s) · ${f1(a.sog)} kn over grunn` };
+  if (a.mode === 'nowind') return { main: 'Ingen vinddata', sub: a.wxFailed ? 'Fikk ikke varsel – prøver igjen. Velg Motor, eller legg inn egen vind under Vær.' : 'Henter varsel …' };
+  if (a.mode === 'motor') return { main: `Styr ${fmtDeg(a.heading)}`, tag: 'motor', sub: `${a.wind && a.wind.ms < 3 ? `Lite vind (${f1(a.wind.ms)} m/s) · ` : ''}${f1(a.sog)} kn over grunn` };
   if (a.mode === 'direct') return { main: `Styr ${fmtDeg(a.heading)}`, tag: `${a.label}, ${sideName(a.side)}`, sub: `${f1(a.bs)} kn · ${f1(a.eff)} kn mot målet` };
   const mins = a.hoursA * 60;
   const when = mins < 1.5 ? `${cap(a.maneuver)} NÅ` : `${cap(a.maneuver)} om ca. ${fmtDuration(a.hoursA)}`;
@@ -136,14 +136,14 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 /** Forklaring i hele setninger. */
 export function explain(a, s, opts = {}) {
   const out = [];
-  if (!a.wind) return ['Venter på vindvarsel fra Meteorologisk institutt.'];
+  if (!a.wind && a.mode !== 'motor') return ['Venter på vindvarsel fra Meteorologisk institutt.'];
   const w = a.wind;
-  out.push(`${opts.observed ? 'Observert' : 'Varslet'} vind: ${f1(w.ms)} m/s (${beaufortName(w.ms)}) fra ${compass(w.dir)} (${fmtDeg(w.dir)})${w.gust ? `, kast ${f1(w.gust)} m/s` : ''}.`);
+  if (w) out.push(`${opts.observed ? 'Observert' : 'Varslet'} vind: ${f1(w.ms)} m/s (${beaufortName(w.ms)}) fra ${compass(w.dir)} (${fmtDeg(w.dir)})${w.gust ? `, kast ${f1(w.gust)} m/s` : ''}.`);
   if (a.cur && a.cur.kn >= 0.1) out.push(`Strøm: ${f1(a.cur.kn)} kn mot ${compass(a.cur.to)} (${fmtDeg(a.cur.to)}).`);
-  const trueTwa = Math.abs(angleDiff(a.btw, w.dir));
+  const trueTwa = w ? Math.abs(angleDiff(a.btw, w.dir)) : 0;
 
   if (a.mode === 'motor') {
-    out.push(`Vinden er under grensen din på ${f1(s.motorBelow)} m/s, så jeg regner med motor på ${f1(s.motorSpeed)} kn.`);
+    out.push(s.forceMotor ? `Du har valgt motor. Jeg regner med ${f1(s.motorSpeed)} kn gjennom vannet.` : `Vinden er under grensen din på ${f1(s.motorBelow)} m/s, så jeg regner med motor på ${f1(s.motorSpeed)} kn.`);
     if (Math.abs(angleDiff(a.heading, a.cog)) >= 2) out.push(`Styr ${fmtDeg(a.heading)} for å holde ${fmtDeg(a.cog)} over grunn – strømmen setter deg ${Math.round(Math.abs(angleDiff(a.heading, a.cog)))}° til ${angleDiff(a.heading, a.cog) > 0 ? 'styrbord' : 'babord'}.`);
     return out;
   }
@@ -195,7 +195,7 @@ export function simulateRoute(wps, start, s, sample, segNm = 1) {
       const { wind, cur } = sample(mid.lat, mid.lng, t + hours * 3.6e6);
       if (k === Math.floor(n / 2)) legWind = wind;
       let spd, lab;
-      if (!wind) { spd = s.sailSpeed; lab = 'fast fart (uten vær)'; weather = false; }
+      if (!wind && !s.forceMotor) { spd = s.sailSpeed; lab = 'fast fart (uten vær)'; weather = false; }
       else {
         const an = analyze(p0, p1, wind, cur, s);
         spd = an.mode === 'nowind' ? s.sailSpeed : an.eff;
