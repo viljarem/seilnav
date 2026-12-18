@@ -209,7 +209,7 @@ export function simulateRoute(wps, start, s, sample, segNm = 1) {
     label = Object.entries(labels).sort((x, y) => y[1] - x[1])[0][0];
     // Slag på etappen: vind og strøm midt på etappen, midt i etappetiden
     let tack = null;
-    if (weather) {
+    {
       const mid = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
       const { wind, cur } = sample(mid.lat, mid.lng, t + hours / 2 * 3.6e6);
       if (wind) {

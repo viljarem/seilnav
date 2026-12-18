@@ -254,9 +254,11 @@ async function updateTacks() {
   const run = ++tackRun;
   const wps = route.wps.map(w => ({ lat: w.lat, lng: w.lng }));
   if (wps.length < 2) { tackLayer.clearLayers(); tackInfo = []; return; }
-  want(routeSamplePoints(wps), scheduleTacks);
+  want(routeSamplePoints(wps), scheduleTacks, true); // tegn på nytt etter hvert som været kommer inn
   const dep = Math.max(Date.now(), route.departure ? new Date(route.departure).getTime() : Date.now());
   const legs = simulateRoute(wps, dep, sailCfg(), (la, ln, t) => conditions(la, ln, t));
+  // Tegn straks (før dybdesjekken er ferdig), så slagene ikke blir borte mens været strømmer inn
+  drawTacks(legs.map(l => l.tack));
   const info = [];
   for (let k = 0; k < legs.length; k++) {
     let p = legs[k].tack;
@@ -281,12 +283,14 @@ async function updateTacks() {
   }
   if (run !== tackRun) return;
   tackInfo = info;
-  tackLayer.clearLayers();
-  if (settings.showTacks) {
-    const colour = getTackColour();
-    for (const p of info) if (p) L.polyline(p.path.map(w => [w.lat, w.lng]), { color: colour, weight: 3, dashArray: '6 7', opacity: 0.9, interactive: false }).addTo(tackLayer);
-  }
+  drawTacks(info);
   if (openId === 'sheet-route') renderRoute();
+}
+function drawTacks(info) {
+  tackLayer.clearLayers();
+  if (!settings.showTacks) return;
+  const colour = getTackColour();
+  for (const p of info) if (p) L.polyline(p.path.map(w => [w.lat, w.lng]), { color: colour, weight: 3, dashArray: '6 7', opacity: 0.9, interactive: false }).addTo(tackLayer);
 }
 const tackText = p => !p ? '' : p.maneuver === 'slå'
   ? `, ca. ${p.count} slag${p.tight ? ' (trangt)' : ''}`
@@ -405,17 +409,21 @@ function conditions(lat, lng, t) {
 }
 
 /** Sørger for at vær er hentet for punktene; kaller done() når nye data er kommet. */
-const wanted = new Set();
-function want(points, done) {
+const wanted = new Map(); // nøkkel → pågående henting (alle som venter, får beskjed)
+function want(points, done, each = false) {
   const jobs = [];
   for (const p of points) for (const kind of ['wind', 'ocean']) {
     if (cached(kind, p.lat, p.lng) !== undefined) continue;
     const key = kind + snapKey(p);
-    if (wanted.has(key)) continue;
-    wanted.add(key);
-    jobs.push(ensure(kind, p.lat, p.lng).catch(() => null).finally(() => wanted.delete(key)));
+    let job = wanted.get(key);
+    if (!job) {
+      job = ensure(kind, p.lat, p.lng).catch(() => null).finally(() => wanted.delete(key));
+      wanted.set(key, job);
+    }
+    jobs.push(job);
+    if (each && done) job.then(() => done());
   }
-  if (jobs.length) Promise.all(jobs).then(() => done && done());
+  if (jobs.length && !each) Promise.all(jobs).then(() => done && done());
   return jobs.length;
 }
 const snapKey = p => `${Math.round(p.lat / GRID_LAT)}:${Math.round(p.lng / GRID_LNG)}`;
@@ -1207,6 +1215,7 @@ map.on('moveend', () => { if (!boat.pos) want([map.getCenter()], updateNav); });
 want([map.getCenter()], updateNav); // vær ved oppstart
 scheduleCheck();
 refreshSeamarks();
+setInterval(scheduleTacks, 10 * 60e3); // nytt varsel og ny tid: tegn slagene på nytt
 setInterval(updateNav, 5000); // hold ETA oppdatert selv uten nye GPS-punkter
 addEventListener('pagehide', () => save('track.v1', track));
 applyTheme();

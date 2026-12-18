@@ -3,7 +3,7 @@
 // Kartfliser lagres ikke ennå – offline-kart kommer i et senere trinn.
 // Værdata mellomlagres i appen (localStorage), ikke her.
 
-const CACHE = 'seilnav-app-v4';
+const CACHE = 'seilnav-app-v5';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js',
