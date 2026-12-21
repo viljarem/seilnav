@@ -1,5 +1,5 @@
 // Nettlesertest: prøveseilasen – appen seiler en simulert båt etter rådene, og du trykker «Slå».
-// Kjøres med:  node tests/e2e/drill.cjs [skole|tur|slutt|telefon]   (lokal server må gå, se helpers.cjs)
+// Kjøres med:  node tests/e2e/drill.cjs [skole|tur|vind|slutt|telefon]   (lokal server må gå, se helpers.cjs)
 // Uten navn kjøres alle delene. De er uavhengige av hverandre og kan kjøres samtidig.
 const { open, sailTo, tick, view, text, check, done } = require('./helpers.cjs');
 
@@ -106,6 +106,30 @@ const PARTS = {
     check('ingenting lagret underveis', same(before, await stored(page)).length === 0, same(before, await stored(page)).join());
     await page.click('#dr-quit'); await reloaded(page); await tick(app, 800);
     check('turen din ligger der, klar til i morgen', same(before, await stored(page), ['route.current.v1', 'track.v1', 'nav.v1', 'settings.v1']).length === 0 && /2026-06-16T10:00/.test(await page.evaluate(() => localStorage.getItem('seilnav.route.current.v1'))));
+    await done(app, more);
+  },
+
+  // ---------- En annen vind ----------
+  async vind(more) {
+    console.log('Du prøver en annen vind underveis');
+    const app = await open({ clock: true, view: VIEW, wind: { dir: 200, ms: 8, gust: 11 }, storage: MINE }), { page } = app;
+    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]');
+    await started(app); await tick(app, 6000);
+    const before = await stored(page), v0 = await view(page), wind = v => v.cells[Object.keys(v.cells).find(k => /vind/i.test(k))];
+    await page.click('#assist-toggle'); await tick(app, 400);
+    check('vindknappene under «Hvorfor?» gjelder øvelsen', (await text(page, '#as-wflabel')) === 'Prøv en annen vind:', await text(page, '#as-wflabel'));
+    for (let i = 0; i < 2; i++) { await page.click('#assist [data-wf=dir][data-d="10"]'); await tick(app, 200); }
+    for (let i = 0; i < 4; i++) { await page.click('#assist [data-wf=ms][data-d="1"]'); await tick(app, 200); }
+    await tick(app, 1200);
+    const v1 = await view(page), arrows = await page.evaluate(() => [...document.querySelectorAll('.wx.wind')].map(e => ({ deg: Math.round(/rotate\(([\d.]+)deg/.exec(e.querySelector('svg').getAttribute('style'))[1]), ms: e.querySelector('b').textContent })));
+    check('instrumentene, pilene og rådet følger den nye vinden', /^130° ?6 m\/s/.test(wind(v0)) && /^150° ?10 m\/s/.test(wind(v1)) && arrows.length > 0 && arrows.every(a => a.ms === '10') && v0.main !== v1.main, `${wind(v0)} · ${v0.main} → ${wind(v1)} · ${v1.main} · ${JSON.stringify(arrows[0])}`);
+    check('… og appen sier fra om reving', /[Rr]ev/.test(await text(page, '#assist')), (await text(page, '#as-coach')).slice(0, 200));
+    await page.click('#assist-toggle');
+    const r = await sailIt(app);
+    check('båten seiler i den nye vinden, og kommer fram', /^(Fremme!|Bra!)/.test(r.s.text), `${r.s.text} · ${r.turns} slag`);
+    check('ingenting lagret underveis', same(before, await stored(page)).length === 0, same(before, await stored(page)).join());
+    await page.click('#dr-quit'); await reloaded(page); await tick(app, 600);
+    check('etterpå regner appen med varselet igjen', !JSON.parse((await stored(page))['settings.v1'] || '{}').obsWind?.on);
     await done(app, more);
   },
 

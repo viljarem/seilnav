@@ -1,17 +1,21 @@
 # Seilnav
 
-Kartplotter for seiling som kjører i nettleseren på iPhone og iPad: sjøkart, GPS, ruter med ETA og trykkbare sjømerker.
+Seilapp som kjører i nettleseren på iPhone og iPad. Den skal gjøre tre ting:
+
+1. **Lære deg å seile**: en seilskole med øvelser, prøveseilas på skjermen, og råd om seil og manøvrer underveis.
+2. **Anbefale rute og kurs**: trygg rute etter dybde, vind og strøm, og kursen du bør styre akkurat nå, med en forklaring på hvorfor.
+3. **Vise hvordan**: slagene tegnet i kartet, med stedet du skal slå, og en figur som viser hvordan seilene skal stå.
 
 > Seilnav er et hjelpemiddel og ikke et sertifisert navigasjonssystem. Bruk det sammen med offisielle sjøkart og godt sjømannskap.
 
-## Trinn 1 (denne versjonen)
+## Trinn 1: kart, GPS og ruter
 
 - **Sjøkart fra Kartverket**, i tillegg til topografisk kart, gråtonekart og OpenStreetMap
 - **GPS**: posisjon, fart og kurs over grunn (SOG/COG), kursvektor for 10 minutter og spor bak båten
 - **Ruteplanlegging**: trykk i kartet for å legge til punkter, dra for å flytte og trykk på linja for å sette inn punkter. Viser kurs, distanse, tid og ankomst per etappe, og ruter kan lagres.
 - **Navigasjon**: peiling og avstand til neste punkt, kursavvik (XTE), VMG og ETA til neste punkt og til mål. Går automatisk videre når et punkt er nådd.
 - **Trykkbare sjømerker og fyr** med forklaring på norsk: sidemerker, kardinalmerker, isolert fare, lyskarakter og hvilken fyrsektor du er i nå
-- **Merkeskole** med de vanligste merkene
+- **Merkeskole** med de vanligste merkene (ligger nå i seilskolen, se trinn 8)
 - **Tema**: lyst, mørkt, automatisk og rødt nattlys
 - Hold inne på kartet for posisjon, peiling fra båten og «Naviger hit»
 - Appen kan legges på hjemskjermen og starter uten nett. Offline-kart kommer senere.
@@ -80,7 +84,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - Rød varsellinje «Grunt forut om ca. 3 min» når kursen du holder går mot land eller for grunt vann, og «Grunt her» når båten ligger på for grunt vann i dataene – også uten rute. Kan slås av under Kart.
 - Går rett kurs mot punktet over grunt vann fordi båten er kommet ut av rutelinjen, styrer rådet tilbake til linjen («Tilbake mot rutelinjen»).
 - I ruteoversikten merkes etapper der det er for trangt til å krysse, også når det bare gjelder starten eller slutten av etappen («trangt til slutt»).
-- Stemmer ikke vinden med varselet? Juster den med ett trykk under «Hvorfor?» (±10° og ±1 m/s). Egen vind gjelder i tre timer.
+- Stemmer ikke vinden med varselet? Juster den med ett trykk under «Hvorfor?» (±10° og ±1 m/s). Det gjelder i tre timer. (Fra trinn 8 retter appen ofte retningen selv.)
 - «Ny rute herfra» når du er kommet ut av kurs eller vinden har dreid. Navigasjonen fortsetter langs resten av den gamle ruten mens den nye regnes ut – og den gamle blir stående hvis beregningen ikke lykkes.
 
 **Tåler virkeligheten**
@@ -98,10 +102,41 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - «Når er det best å dra?» regner turen gjennom for hver time det neste halvannet døgnet.
 - Sol opp og ned for stedet, regnet ut i appen.
 
-**Kjente begrensninger**
+## Trinn 8: lær å seile
+
+**Slagene underveis**
+- Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
+
+**Seillæreren i rådet**
+- En liten figur viser båten ovenfra, med vinden, bommen og genoaen slik de bør stå på kursen du seiler.
+- En kort setning sier hva du gjør med seilene nå («Slakk ut begge skjøtene til seilene begynner å blafre …»). Den sier også fra når det er på tide å reve.
+- Før et slag eller en jibb sier den hva du gjør klart. Når det er tid, vises manøveren steg for steg, med riktig skjøte og riktig side.
+- Blåser det 10 m/s eller mer (eller 13 m/s i kastene), ber appen deg slå rundt i stedet for å jibbe.
+
+**Seilskolen** (**Lær** på knapperaden)
+- Tolv korte kapitler: første tur, vinden og kursene, styre og trimme, slå, krysse, jibbe, reve, sette og ta ned seil, vikeplikt, mann over bord, appens råd og sjømerkene.
+- Øvelser på skjermen: styr og trim en båt, kryss til et merke, og «Hvem viker?». Det du har løst, huskes.
+
+**Prøveseilas hjemme**
+- Appen seiler en simulert båt etter rådene, og du bestemmer når den skal slå. Klokka går fort på de lange baugene og sakte når noe skjer: en tur på en halvtime tar ett til to minutter.
+- Start fra **Lær** (kryss ut fra hjemmehavna, mot 6 m/s) eller fra turen i **Rute** («Prøveseil turen på skjermen»), med vinden og strømmen som er varslet ved avreisen.
+- Ruten, sporet og innstillingene dine er som før når du trykker «Avslutt». MOB-knappen gjelder alltid den virkelige posisjonen.
+
+**Vinden om bord**
+- Seiler båten så høyt den kan i noen minutter, viser kursen hvor vinden egentlig kommer fra. Stemmer det ikke med varselet, retter appen vindretningen selv og sier fra. «Bruk varselet igjen» går tilbake.
+- Ligger båten for lavt på begge baugene, er det ikke vinden som er feil: da sier appen at du kan seile høyere.
+
+**Planlegging hjemmefra**
+- Er telefonen på land, starter turen fra hjemmehavna. Ligger hjemmehavna eller målet på land i dybdedataene, brukes nærmeste sted med dypt nok vann.
+
+## Kjente begrensninger
+
 - Dybdedataene har 25 m ruter og er ikke et sjøkart. Varslene er et hjelpemiddel; bruk alltid sjøkartet og egne øyne.
 - Fartsevnen (polardiagrammet), krysshøyden og avdriften er anslått, ikke målt for båten. Går båten høyere eller lavere enn appen regner med, kommer «Slå nå» litt for sent eller for tidlig.
-- Kryssrådene er ikke bedre enn vinden appen har. Varselet treffer ofte dårlig inne i fjorder og sund: juster vinden under «Hvorfor?» når den ikke stemmer.
+- Kryssrådene er ikke bedre enn vinden appen har. Varselet treffer ofte dårlig inne i fjorder og sund. Appen retter retningen når båten har seilt en stund på bidevind, men ikke styrken, og ikke på andre kurser: juster vinden under «Hvorfor?» når den ikke stemmer.
+- Seilvinklene i figuren og grensene for reving er tommelfingerregler for en turbåt på 31 fot. De er ikke målt for båten, og kan ikke erstatte instruksjonsboka eller en som kjenner den.
+- Seilskolen erstatter ikke et seilkurs. Den er skrevet etter kildene under, og er ikke gjennomgått av en seilinstruktør.
+- Båten i prøveseilasen følger rådene perfekt, i jevn vind. På sjøen er det bølger, kast og andre båter.
 - Appen er testet i Chromium (se Tester), ikke på en fysisk iPhone eller iPad.
 - iOS stopper posisjon og skjerm når appen ligger i bakgrunnen eller telefonen låses. Appen må være framme under seiling.
 
@@ -126,9 +161,16 @@ Før en tur uten dekning: åpne appen med nett, la turen bli beregnet og trykk �
 | Tidevann | Kartverket (Se havnivå-API), CC BY 4.0 |
 | Dybdedata for ruteberegning | Kartverket, Sjøkart – Dybdedata (Geonorge), CC BY 4.0 |
 
+### Kilder til seilskolen
+
+- Manøvrer, trim og seilføring: Norges Seilforbund / Ivar Dedekam ([turseiling](https://www.kns.no/wp-content/uploads/2021/05/Kurshefte-ivar-dedekam-turseiler.pdf), [kurshefte](https://www.kns.no/wp-content/uploads/2021/05/Kurshefte-1-Ivar-dedekam-1.pdf), [seilteori](https://www.kns.no/wp-content/uploads/2021/02/Seilteori_1.pdf)), [Speiderforbundet](https://admin.speiding.no/sites/default/files/Dokumenter/speiderbasen/ANNENSTYRMANN.pdf) og Store norske leksikon ([stagvende](https://snl.no/stagvende), [jibb](https://snl.no/jibb), [kuvende](https://snl.no/kuvende), [bidevind](https://snl.no/bidevind))
+- Reving og jibb i mye vind: [Yacht](https://www.yacht.de/en/sailing-knowledge/manoeuvre/seamanship-correct-reefing-for-more-safety-and-comfort), Yachting Monthly ([reving](https://www.yachtingmonthly.com/sailing-skills/essential-reefing-tips-for-cruisers-33642), [jibb](https://www.yachtingmonthly.com/sailing-skills/how-to-gybe-safely-and-easily-34946))
+- Vikeplikt: [Sjøveisreglene](https://lovdata.no/dokument/SF/forskrift/1975-12-01-5) og [Sjøfartsdirektoratet](https://www.sdir.no/fritidsbat/regelverk-for-fritidsbat/sjoveisreglene/)
+- Mann over bord og nød: [Seilmagasinet](https://www.seilmagasinet.no/mann-over-bord-mob-sikkerhet/mann-over-bord-manover/593653), [Sjøfartsdirektoratet](https://www.sdir.no/contentassets/1879e7a8dc794654af7cfae1abbd4ac5/trygg_i_bat_januar_2025_til_nettsiden.pdf) og [Kystverket](https://www.kystverket.no/contentassets/385eb4f9bdec4cb1bcc70f64b6d52283/2025_nodprosedyre_v130325.pdf)
+
 ## Plan videre
 
-- **Senere:** stedsnavnsøk, ankervakt, loggbok og GPX-eksport, AIS (BarentsWatch), instrumentdata via NMEA, målt polardiagram (eller krysshøyde lært av båtens eget spor), flere områder med dybdedata
+- **Senere:** råd med stemme, stedsnavnsøk, ankervakt, loggbok og GPX-eksport, AIS (BarentsWatch), instrumentdata via NMEA, målt polardiagram (eller krysshøyde lært av båtens eget spor), flere områder med dybdedata
 
 ## Utvikling
 
@@ -151,7 +193,10 @@ npm run stamp        # node tools/stamp.mjs – kjør etter siste endring, før 
 ### Tester
 
 ```sh
-npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning mot dybdedata (Node 20+)
+npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, seillærer, prøveseilas (Node 20+)
+node tests/e2e/coach.cjs       # nettleser: slagplanen i kartet, seilfiguren, manøver steg for steg, vind rettet av båten, tur fra land
+node tests/e2e/learn.cjs       # nettleser: seilskolen og øvelsene
+node tests/e2e/drill.cjs       # nettleser: prøveseilasen – fra skolen, fra turen, uten trykk, telefonen på farten, MOB
 node tests/e2e/basics.cjs      # nettleser: tegne rute, lagre og åpne, snu, trygg rute, vær og tidevann, kartlag, innstillinger
 node tests/e2e/robust.cjs      # nettleser: GPS-bortfall, MET uten svar, MOB, egen vind, sikkerhetskopi
 node tests/e2e/trip.cjs        # nettleser: vind- og mørkevarsler, beste avreise, motor, ny rute underveis
@@ -166,4 +211,17 @@ npm run sim                    # 120 tilfeldige seilaser der et mannskap følger
 Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går (unntatt `update.cjs`, som starter sin egen).
 Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.
 
-Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, eller appen kaster en feil. Varianter: `--noise` (GPS med støy), `--motor`, `--current` (strøm som setter båten) og `--compass` (mannskapet styrer tallet i rådet på kompasset, og får mer avdrift enn appen regner med). Én seilas med alle rådene underveis: `node tests/sim/passage.mjs 42 --compass -v`.
+Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, eller appen kaster en feil. Varianter, som også kan kombineres:
+
+| Flagg | Hva som er annerledes |
+|---|---|
+| `--noise` | GPS med støy |
+| `--turns` | et slag tar tid og koster fart, i stedet for å være gjort på et øyeblikk |
+| `--current` | strøm som setter båten |
+| `--compass` | mannskapet styrer tallet i rådet på kompasset, og får mer avdrift enn appen regner med |
+| `--shift` | vinden er dreid 20° fra varselet (`--usewind`: mannskapet trykker «Bruk vind fra …» når appen foreslår det) |
+| `--wide` | mannskapet seiler for lavt på begge baugene |
+| `--motor` | turen går for motor |
+| `--drill` | prøveseilasen: appen seiler båten selv, og en «elev» trykker «Slå» etter 1–3 sekunder |
+
+Én seilas med alle rådene underveis: `node tests/sim/passage.mjs 42 --compass -v`.

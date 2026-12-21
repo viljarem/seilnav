@@ -563,14 +563,20 @@ const obsActive = () => { const o = settings.obsWind; return !!(o && o.on && now
 function setObsWind(dir, ms, dirOnly = null) {
   settings.obsWind = { on: true, dir: ((Math.round(dir) % 360) + 360) % 360, ms: Math.max(0, Math.round(ms * 2) / 2), at: nowMs(),
     ...(dirOnly && boat.pos ? { dirOnly, lat: boat.pos.lat, lng: boat.pos.lng } : {}) };
-  saveSettings(settings); syncObsInputs(); weatherChanged();
+  if (!drill) saveSettings(settings);
+  syncObsInputs(); weatherChanged();
 }
 function clearObsWind() {
   settings.obsWind = { ...(settings.obsWind || {}), on: false };
-  saveSettings(settings); syncObsInputs(); weatherChanged();
+  if (!drill) saveSettings(settings);
+  syncObsInputs(); weatherChanged();
 }
 /** Vinden assistenten regner med, er endret: regn ut råd, ETA og slag på nytt. */
-function weatherChanged() { simCache.t = 0; ahead.t = 0; updateNav(); scheduleTacks(); if (openId === 'sheet-route') renderRoute(); }
+function weatherChanged() {
+  simCache.t = 0; ahead.t = 0; updateNav(); scheduleTacks();
+  if (openId === 'sheet-route') renderRoute();
+  if (drillWind()) scheduleWx(); // (pilene i kartet viser vinden i øvelsen, ellers varselet)
+}
 
 /** Vind og strøm på et sted og tidspunkt, fra lager (synkront). Egen observert vind brukes nær nåtid. */
 function conditions(lat, lng, t) {
