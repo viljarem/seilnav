@@ -169,7 +169,7 @@ export function coach(a, hl, watch = {}) {
   if (watch.shift) {
     const dir = fmtDeg(watch.shift.dir), was = fmtDeg(w.dir);
     return { kind: 'vind', steps: null, reef: null, learn: 'vind', fig, shift: watch.shift.dir,
-      text: watch.shift.low ? `Styr litt mer til ${SIDE[t.side]}, til genoaen så vidt blafrer. Kommer du ikke høyere, kommer vinden fra ca. ${dir} – ikke ${was}.`
+      text: watch.shift.low ? `Prøv å styre mer til ${SIDE[t.side]}. Blafrer genoaen da, kommer vinden fra ca. ${dir}, ikke ${was}.`
         : `Du kommer nærmere vinden enn jeg regnet med. Da kommer den trolig fra ca. ${dir}, ikke ${was}.` };
   }
   const reef = w ? reefAdvice(w.ms, w.gust, twa) : null, learn = reef ? 'reve' : 'trim';

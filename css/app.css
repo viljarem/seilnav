@@ -196,8 +196,8 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 .modal-card { background: var(--panel); color: var(--ink); border-radius: 16px; padding: 20px; max-width: 420px; }
 .modal-card .primary { min-height: 48px; width: 100%; border-radius: 10px; border: 0; font-weight: 700; margin-top: 8px; }
 #toast {
-  position: fixed; left: 50%; transform: translateX(-50%); top: 190px; z-index: 1500; width: max-content;
-  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 22px; font-size: 15px; max-width: calc(100vw - 150px); text-align: center; /* smal nok til ikke å dekke MOB-knappen */
+  position: fixed; left: 12px; right: 72px; top: 190px; z-index: 1500; width: fit-content; margin: 0 auto; max-width: 460px; /* til høyre er det zoom- og MOB-knappene */
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 22px; font-size: 15px; text-align: center;
 }
 #toast[hidden] { display: none; }
 

@@ -38,8 +38,10 @@ darkMq.addEventListener?.('change', applyTheme);
 let toastTimer;
 function toast(msg, ms = 3000) {
   const el = $('toast');
-  // Øverst i kartet (under vindlinja), så meldingen ikke dekker seilassistenten eller knapper nederst
-  el.style.top = Math.round($('map').getBoundingClientRect().top + 74) + 'px';
+  // Øverst i kartet (under vindlinja, som er borte mens du navigerer), så meldingen ikke dekker båten, seilassistenten
+  // eller knapper nederst
+  const bar = document.querySelector('.wxbar');
+  el.style.top = Math.round($('map').getBoundingClientRect().top + (bar && bar.getClientRects().length ? 74 : 10)) + 'px';
   el.textContent = msg; el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
@@ -1664,13 +1666,14 @@ function applyAhead(a) {
     }
     // Ligger land og laylinen på samme sted, ville grunnen til at baugen ender vippet med rutenettet. Derfor litt
     // treghet (ca. 10 m nær båten, mer langt unna): land må ligge klart før laylinen for å bli grunnen, og er det
-    // først grunnen, blir det stående.
+    // først grunnen, blir det stående til det er målt klart bak laylinen.
     const wasLand = landEnd.idx === nav.idx && landEnd.side === a.side && now - landEnd.t < 15000;
     const band = Math.max(0.006, plan * 0.02); // langt unna er begge deler usikre: da skal det mer til
     const tie = a.pocket || a.cornered || swapped || mine <= 0 ? 0 : wasLand ? band : -band;
+    let ends = false;
     if (isFinite(mine) && mine < plan + tie) {
       mine = Math.min(mine, plan - 0.001);
-      landEnd = { idx: nav.idx, side: a.side, t: now };
+      landEnd = { idx: nav.idx, side: a.side, t: now }; ends = true;
       // Baugen ender før laylinen: ved land, eller der neste baug sist er fri
       const onBoard = (boat.sog ?? 0) > 1 && boat.cog != null && Math.abs(angleDiff(boat.cog, a.cog)) < 30;
       // Tiden regnes med den høyeste av beregnet fart og farten båten holder: da kommer rådet tidsnok, og land som
@@ -1686,6 +1689,7 @@ function applyAhead(a) {
         else landNow = { idx: nav.idx, side: a.side, t: now };
       }
     }
+    if (!ends && isFinite(mine)) landEnd.side = null; // målt klart bak laylinen (er det ikke noe treff, gjelder det forrige en stund til)
     // «Trangt» blir stående i 20 s etter at det sist var trangt: målingene vipper i grenselandet, og rådet skal ikke gjøre det
     if (!a.cornered && tight.idx === nav.idx && now - tight.t < 20000) { a.cornered = true; a.pocket = false; }
     // Er også veien tilbake til rutelinjen stengt, er det en ny rute som hjelper
@@ -2008,9 +2012,10 @@ function watchSailing(a, hl) {
 /** Appen retter vinden etter hvordan båten seiler, og sier fra om det. */
 function adoptWind({ dir, cog, low }) {
   sailing.adopt = null;
-  const was = assist.wind.dir, high = assist.mode === 'direct' && low;
+  const was = assist.wind.dir, stuck = assist.mode === 'direct' && low;
+  ahead.res = null; // målt langs det gamle rådet: land og grunner måles på nytt før det sies noe om dem
   setObsWind(dir, assist.wind.ms, 'boat');
-  toast(`${high ? `Du kommer ikke høyere enn ca. ${fmtDeg(cog)}. ` : 'Kursene du holder, tyder på en annen vind: '}${high ? 'Vinden' : 'den'} kommer trolig fra ${fmtDeg(settings.obsWind.dir)} her, ikke ${fmtDeg(was)}. Rådet er rettet etter det.`, 9000);
+  toast(`${stuck ? `Du kommer ikke høyere enn ca. ${fmtDeg(cog)}. ` : ''}Vinden kommer trolig fra ${fmtDeg(settings.obsWind.dir)} her, ikke ${fmtDeg(was)}. Rådet er rettet.`, 9000);
 }
 const LEARN = { slaa: 'Lær å slå', jibbe: 'Lær å jibbe', trim: 'Lær å trimme', reve: 'Lær å reve', vind: 'Lær om vinden' };
 let learnNow = null; // delen av seilskolen knappen «Lær …» åpner

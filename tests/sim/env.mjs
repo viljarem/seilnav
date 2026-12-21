@@ -208,7 +208,7 @@ export const __t = {
   get assist() { return assist; }, get ahead() { return ahead; }, get nav() { return nav; }, set nav(v) { nav = v; },
   get route() { return route; }, set route(v) { route = v; }, get settings() { return settings; }, get trip() { return trip; },
   get tackInfo() { return tackInfo; }, get mob() { return mob; }, get bestDep() { return bestDep; }, get simCache() { return simCache; },
-  get boards() { return boards; }, get tight() { return tight; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; },
+  get boards() { return boards; }, get tight() { return tight; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; }, get sailing() { return { ...sailing, bw: boardWind }; },
 };
 `;
   tmpDir = await mkdtemp(path.join(os.tmpdir(), 'seilnav-sim-'));

@@ -72,7 +72,7 @@ async function start(opts) {
     check('… og den er omtrent riktig', Math.abs(((got - want + 540) % 360) - 180) <= 6, `${got}° (ventet ca. ${want}°)`);
     await page.click('#as-usewind'); await tick(app, 1000);
     v = await view(page);
-    check('ett trykk tar den i bruk', Object.keys(v.cells).some(k => /^Egen vind/.test(k)), Object.keys(v.cells).join(', '));
+    check('ett trykk tar den i bruk', Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), Object.keys(v.cells).join(', '));
     await page.click('#assist-toggle'); await tick(app, 300);
     check('… og et annet går tilbake til varselet', await page.isVisible('#as-forecast'));
     const part = await text(page, '#as-learn');
@@ -81,10 +81,31 @@ async function start(opts) {
   }
   await done(app, true);
 
+  console.log('Begge baugene viser at varselet er feil');
+  // Vinden kommer fra 30°, ikke 10°: på den ene baugen kommer båten 20° for lavt, på den andre holder den kursen i rådet
+  app = await start({ wind: { dir: 10, ms: 7, gust: 10 } }); page = app.page;
+  pos = await sail(app, { ...START }, 78, 5, 150);
+  v = await view(page);
+  check('bare én baug: appen spør, og retter ikke selv', await page.isVisible('#as-usewind') && !Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), v.main);
+  let told = null;
+  for (n = 0; n < 200 && !told; n++) { pos = await sail(app, pos, 322, 5, 1); const t = await text(page, '#toast'); if (/Rådet er rettet/.test(t)) told = { n, t }; }
+  check('begge baugene: appen retter vinden selv, og sier fra', !!told && /fra 030° her, ikke 010°/.test(told.t), told ? `${told.n} s: ${told.t}` : (await view(page)).main);
+  pos = await sail(app, pos, 342, 5, 3);
+  v = await view(page);
+  check('rådet er kursen båten faktisk kan holde', Math.abs(course(v) - 342) <= 3 || Math.abs(course(v) - 78) <= 3, `${v.main} · ${v.sub}`);
+  await page.click('#assist-toggle'); await tick(app, 300);
+  check('«Hvorfor?» forklarer det', /rettet etter kursene båten holder.*Varselet sier fra N \(010°\)/.test(await text(page, '#as-explain')), (await text(page, '#as-explain')).slice(0, 200));
+  await page.click('#as-forecast'); await tick(app, 1000); await page.click('#assist-toggle');
+  pos = await sail(app, pos, 342, 5, 110);
+  v = await view(page);
+  check('har du valgt varselet igjen, retter ikke appen det med en gang', !Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), v.main);
+  await done(app, true);
+
   console.log('Mye vind med vinden bakfra');
   app = await start({ wind: { dir: 200, ms: 12, gust: 15 }, device: 'iPad Mini' }); page = app.page;
   v = await view(page);
   check('rev foreslås sammen med trimrådet', /to rev/.test(await text(page, '#as-coach')), await text(page, '#as-coach'));
+  await page.waitForTimeout(50);
   check('ingen «Jibb her» i så mye vind', !(await page.evaluate(() => /Jibb/.test(document.querySelector('.turnmark')?.textContent || ''))), v.main);
   await done(app);
 })();
