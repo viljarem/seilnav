@@ -1274,14 +1274,15 @@ function updateNav() {
 let assist = null, simCache = { t: 0, idx: -1, legs: [] };
 let beat = -1; // etappen det sist ble krysset på
 let offLine = { idx: -1, on: false }; // ligger båten et stykke ute av rutelinjen? (med treghet, for teksten i rådet)
-let shown = { idx: -1, key: null, side: null, course: 0 }; // kursen rådet viser nå
+let shown = { idx: -1, key: null, side: null, course: 0, was: null, t: 0 }; // kursen rådet viser nå (was = den forrige, t = da tallet ble byttet)
 let under = { idx: -1, side: null, t: 0 };               // sist rådet sa «under 1 min» igjen på baugen
 /**
  * Kursen rådet viser (a.steer), er kurs over grunn – den «Kurs (COG)» skal vise når båten følger rådet:
  * på rett kurs og for motor kursen langs rutelinjen (eller inn mot den, se trackCourse) og ellers peilingen til punktet,
  * baugens kurs over grunn under kryss, og kursen tilbake til rutelinjen når rett kurs er stengt.
  * Stø visning: tallet byttes først når kursen har flyttet seg mer enn 1° (2° under kryss, der baugene regnes
- * i steg på 2°). Ellers vipper det fram og tilbake når kursen ligger midt mellom to hele grader.
+ * i steg på 2°). Ellers vipper det fram og tilbake når kursen ligger midt mellom to hele grader. Tilbake til tallet som
+ * nettopp ble byttet ut, går det bare når det er klart at kursen har snudd.
  */
 function showCourse(a) {
   if (a.cog == null) return;
@@ -1295,9 +1296,13 @@ function showCourse(a) {
   }
   const tack = a.mode === 'tack', back = a.back && (a.cornered || (!tack && a.blocked && !a.turn)) ? a.back : null;
   const key = back ? 'back' : a.mode, c = back ? back.brg ?? back.cog : tack ? a.cog : a.track ? a.track.cog : a.btw;
+  const now = nowMs(), next = Math.round(c) % 360, off = Math.abs(angleDiff(shown.course, c));
+  // Går rådet over fra rett kurs til bidevind på samme halse (vinden rekker akkurat ikke), eller fortsetter båten på samme
+  // baug forbi et punkt, er det nesten samme kurs: da står tallet
+  if (!back && shown.key !== 'back' && shown.side && shown.side === a.side && off <= 2 && (tack || shown.idx === nav.idx)) Object.assign(shown, { key, idx: nav.idx });
   const same = shown.idx === nav.idx && shown.key === key && (!!back || !tack || shown.side === a.side);
-  if (same && Math.abs(angleDiff(shown.course, c)) <= (tack && !back ? 2 : 1)) { if (!tack && !back && shown.side) a.side = shown.side; }
-  else shown = { idx: nav.idx, key, side: back ? null : a.side, course: Math.round(c) % 360 };
+  if (same && off <= (tack && !back ? 2 : next === shown.was && now - shown.t < 15000 ? 2.5 : 1)) { if (!tack && !back && shown.side) a.side = shown.side; }
+  else shown = { idx: nav.idx, key, side: back ? null : a.side, course: next, was: same ? shown.course : null, t: now };
   if (back) back.steer = shown.course; else a.steer = shown.course;
 }
 
@@ -1761,6 +1766,7 @@ function applyAhead(a) {
     const t = turnRay(a);
     if (t) turnWait = 0;
     a.shut = !t ? waitForTurn() : t.nm != null || !!t.inside;
+    if (!a.shut) via = { idx: -1, t: 0 }; // fri med klaring: har rådet sagt «Slå nå», snur det ikke til «grunt i veien» når båten har slått
     if (a.shut === true && r.cog && r.cog.nm != null && Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 < 1) {
       // … og kursen båten holder, går også mot land: for trangt. Er veien tilbake til rutelinjen fri, er det rådet.
       a.cornered = true; tight = { idx: nav.idx, t: now };
@@ -2207,15 +2213,16 @@ function drawWx() {
   if (map.getZoom() < 9) { $('wx-legend').textContent = 'Zoom inn for piler'; return; }
   const nodes = wxNodes();
   const t = wxTime();
+  const windArrow = (p, w) => L.marker([p.lat, p.lng], { icon: arrowIcon('wind', (w.dir + 180) % 360, Math.round(w.ms), windColour(w.ms)), interactive: false, keyboard: false }).addTo(wxLayer);
   let missing = 0, beyond = false;
   for (const p of nodes) {
-    if (showW) {
+    if (showW && drillWind()) windArrow(p, settings.obsWind);
+    else if (showW) {
       const ser = cached('wind', p.lat, p.lng);
       if (ser === undefined) missing++;
       else if (ser) {
-        const w = drillWind() ? settings.obsWind : windAt(ser, t);
-        if (w) L.marker([p.lat, p.lng], { icon: arrowIcon('wind', (w.dir + 180) % 360, Math.round(w.ms), windColour(w.ms)), interactive: false, keyboard: false }).addTo(wxLayer);
-        else beyond = true;
+        const w = windAt(ser, t);
+        if (w) windArrow(p, w); else beyond = true;
       }
     }
     if (showC && !drillWind()) {
@@ -2734,7 +2741,7 @@ function renderDrill() {
   setHidden($('dr-turn'), !!d.over); setHidden($('dr-again'), !d.over);
   setHidden($('dr-pause'), !!d.over); setText($('dr-pause'), d.paused ? 'Fortsett' : 'Pause');
   $('gps').className = 'sim';
-  setText($('gps-text'), `ØVELSE · simulert båt · kl. ${hm(d.t)}`);
+  setText($('gps-text'), `ØVELSE · kl. ${hm(d.t)}`);
 }
 /** Den virkelige posisjonen mens øvelsen er i gang: huskes til MOB-knappen. Kjører du ut med øvelsen på, sier appen fra. */
 function realFix(p) {
