@@ -10,7 +10,14 @@ export function load(key, fallback) {
   } catch { return fallback; }
 }
 
+// Under en prøveseilas (js/drill.js) lagres ikke noe av det øvelsen endrer: ruten, sporet og navigasjonen på enheten
+// ligger urørt, og er på plass igjen når appen lastes på nytt.
+const DRILL_KEYS = new Set(['route.current.v1', 'nav.v1', 'track.v1', 'view.v1', 'mob.v1']);
+let drilling = false;
+export const holdStore = on => { drilling = on; };
+
 export function save(key, value) {
+  if (drilling && DRILL_KEYS.has(key)) return true;
   try { localStorage.setItem(P + key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
@@ -43,4 +50,5 @@ export function loadSettings() {
   const s = load('settings.v1', {});
   return { ...DEFAULT_SETTINGS, ...s, home: { ...DEFAULT_SETTINGS.home, ...(s.home || {}) } };
 }
-export const saveSettings = s => save('settings.v1', s);
+/** (Vinden i en prøveseilas er ikke din egen vind: den lagres ikke.) */
+export const saveSettings = s => save('settings.v1', drilling ? { ...s, obsWind: loadSettings().obsWind } : s);

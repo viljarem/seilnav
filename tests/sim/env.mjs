@@ -82,7 +82,8 @@ globalThis.document = {
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 globalThis.addEventListener = () => {};
-globalThis.location = { protocol: 'http:', hostname: 'test' }; // ingen service worker i simuleringen
+export const reloads = { n: 0 }; // så mange ganger appen har bedt om å bli lastet på nytt
+globalThis.location = { protocol: 'http:', hostname: 'test', reload() { reloads.n++; } }; // ingen service worker i simuleringen
 globalThis.innerWidth = 390; globalThis.innerHeight = 800;
 
 // ---------- GPS ----------
@@ -203,6 +204,7 @@ export async function loadApp(opts = {}) {
 export const __t = {
   boat, onPos, gpsTick, updateNav, lookAhead, applyAhead, startNav, stopNav, commitRoute, hazardAhead, planTrip, rerouteFromHere,
   updateTacks, setObsWind, clearObsWind, conditions, renderAssist, setMob, clearMob, tripNotes, findBestDeparture, importBackup, nearestLegIdx,
+  startDrill, drillTurn, leaveDrill, get drill() { return drill; },
   computeTrip, renderRoute, openSheet, closeSheets, weatherChanged, fitRoute, saveCharts, runCheck, sailCfg, cancelTrip, renderWxSheet,
   headlineOf: a => headline(a), explainOf: a => explain(a, sailCfg(), { observed: a.observed, keptTack: a.keptTack }),
   get assist() { return assist; }, get ahead() { return ahead; }, get nav() { return nav; }, set nav(v) { nav = v; },

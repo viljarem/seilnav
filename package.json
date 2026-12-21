@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Kartplotter for seiling i nettleseren. Ingen byggesteg – filene serveres som de er.",
   "scripts": {
-    "test": "node --test tests/unit.test.mjs tests/learn.test.mjs",
+    "test": "node --test tests/unit.test.mjs tests/learn.test.mjs tests/drill.test.mjs",
     "sim": "node tests/sim/run.mjs",
     "stamp": "node tools/stamp.mjs",
     "start": "python3 -m http.server 8765"

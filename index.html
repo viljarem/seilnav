@@ -23,6 +23,7 @@
   <div id="gps-row">
     <div id="gps" title="GPS-status"><span class="dot"></span><span id="gps-text">Venter på GPS …</span></div>
     <div class="navbtns" id="navbtns" hidden><button type="button" id="nav-prev" aria-label="Forrige punkt">‹ Forrige</button><button type="button" id="nav-next" aria-label="Neste punkt">Neste ›</button></div>
+    <div class="navbtns" id="drillbtns" hidden><button type="button" id="dr-pause">Pause</button><button type="button" id="dr-quit">Avslutt</button></div>
   </div>
 </header>
 
@@ -85,6 +86,8 @@
       <div class="assist-actions"><button type="button" data-act="learn" id="as-learn"></button><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
     </div>
   </div>
+  <!-- Prøveseilas: knappen ligger alltid nederst, på samme sted -->
+  <div id="drillbar" hidden><span id="dr-text" role="status"></span><button type="button" id="dr-turn">Slå</button><button type="button" id="dr-again" hidden>Prøv igjen</button></div>
 </div>
 <div id="addchip" hidden><span id="addchip-text"></span><button type="button" id="addchip-undo">Angre</button><button type="button" id="addchip-done" class="primary">Ferdig</button></div>
 
@@ -134,6 +137,7 @@
       <div id="rt-summary" class="summary"></div>
       <div class="actions big">
         <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
+        <button id="rt-drill" class="second" type="button" hidden>Prøveseil turen på skjermen</button>
       </div>
       <p class="hint" id="br-status" role="status"></p>
       <div id="rt-cond"></div>

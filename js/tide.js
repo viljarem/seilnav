@@ -1,6 +1,8 @@
 // Tidevann og vannstand fra Kartverket (Se havnivå-APIet).
 // Henter høy- og lavvann for et punkt. Prøver ny og gammel adresse.
 
+import { nowMs } from './clock.js';
+
 const HOSTS = ['https://vannstand.kartverket.no/tideapi.php', 'https://api.sehavniva.no/tideapi.php'];
 const cache = new Map();
 
@@ -32,8 +34,8 @@ async function request(params) {
 export async function tides(lat, lng) {
   const key = `${lat.toFixed(2)}:${lng.toFixed(2)}`;
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.data;
-  const from = new Date(); from.setHours(from.getHours() - 6, 0, 0, 0);
+  if (hit && hit.exp > nowMs()) return hit.data;
+  const from = new Date(nowMs()); from.setHours(from.getHours() - 6, 0, 0, 0);
   const to = new Date(from.getTime() + 54 * 3600e3);
   const doc = await request({
     tide_request: 'locationdata', lat: lat.toFixed(4), lon: lng.toFixed(4),
@@ -48,12 +50,12 @@ export async function tides(lat, lng) {
     .filter((e, i, a) => a.findIndex(x => +x.t === +e.t) === i)
     .sort((a, b) => a.t - b.t);
   const data = { place: loc?.getAttribute('name') || '', ref: ref?.getAttribute('descr') || 'sjøkartnull', events };
-  cache.set(key, { exp: Date.now() + 3 * 3600e3, data });
+  cache.set(key, { exp: nowMs() + 3 * 3600e3, data });
   return data;
 }
 
 /** Omtrentlig vannstand nå (cm over sjøkartnull) ved cosinus-interpolasjon mellom høy- og lavvann. */
-export function levelNow(events, t = Date.now()) {
+export function levelNow(events, t = nowMs()) {
   for (let i = 1; i < events.length; i++) {
     const a = events[i - 1], b = events[i];
     if (+a.t <= t && t <= +b.t) {

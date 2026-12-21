@@ -1,6 +1,8 @@
 // Navigasjonsberegninger: avstand, peiling, kursavvik og formatering.
 // Alle kurser er rettvisende (°R). Avstander i nautiske mil (nm).
 
+import { nowMs } from './clock.js';
+
 const R_NM = 3440.065; // jordradius i nautiske mil
 const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
@@ -81,7 +83,7 @@ export function fmtDuration(h) {
 /** Klokkeslett, med dag hvis ikke i dag. */
 export function fmtTime(date) {
   if (!date || isNaN(date)) return '–';
-  const now = new Date();
+  const now = new Date(nowMs());
   const hm = date.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
   const sameDay = date.toDateString() === now.toDateString();
   if (sameDay) return hm;

@@ -7,7 +7,32 @@ import { distanceNm, angleDiff, norm360 } from './nav.js';
 
 export const CLOSE_COG = 48;               // grader mellom vinden og kursen over grunn når båten seiler så høyt den kan
 export const SHIFT_ON = 9, SHIFT_OFF = 5;  // så mange grader feil må det være før det sies noe, og før det er i orden igjen
+const TURNING = 10;                        // grader fra kursen båten har nå: da svingte den
 const FRESH_MS = 40 * 60e3, NEAR_NM = 3;   // så lenge, og så langt unna, sier den forrige baugen noe om vinden her
+
+/**
+ * Kursen båten har holdt den siste stunden (over grunn), jevnet ut: { cog, spread, secs }. Kursen for ett enkelt sekund
+ * svinger noen grader med bølger og GPS-støy. samples = [{ t, cog }] med den nyeste sist; bare de fra de siste `ms`, og
+ * ikke eldre enn `since`, regnes med. null når båten svinger, eller ikke har holdt kursen lenge nok (8 s).
+ * Et slag tar gjerne 10–15 sekunder. Det som er målt mens båten svingte, hører ikke med: det ville pekt mot et sted
+ * mellom de to baugene, og fått appen til å se etter land der båten ikke skal.
+ */
+export function heldCourse(samples, now, ms = 20000, since = 0) {
+  const all = samples.filter(s => s.cog != null && now - s.t <= ms && s.t >= since);
+  if (all.length < 4) return null;
+  const mean = xs => { let e = 0, n = 0; for (const s of xs) { e += Math.sin(s.cog * Math.PI / 180); n += Math.cos(s.cog * Math.PI / 180); } return norm360(Math.atan2(e, n) * 180 / Math.PI); };
+  const last = mean(all.slice(-4));
+  // Bakover fra nå, til båten svingte: to målinger på rad godt til samme side for kursen (én alene kan være støy)
+  let from = 0;
+  for (let i = all.length - 5; i > 0; i--) {
+    const a = angleDiff(last, all[i].cog), b = angleDiff(last, all[i - 1].cog);
+    if (Math.min(Math.abs(a), Math.abs(b)) > TURNING && a * b > 0) { from = i + 1; break; }
+  }
+  const xs = all.slice(from);
+  if (xs.length < 4 || now - xs[0].t < 8000) return null;
+  const cog = mean(xs), spread = Math.sqrt(xs.reduce((q, s) => q + angleDiff(cog, s.cog) ** 2, 0) / xs.length);
+  return spread > 15 ? null : { cog, spread, secs: (now - xs[0].t) / 1000 };
+}
 
 /** Så mange grader lavere (lenger fra vinden) båten ligger på en baug enn den ville gjort i vind fra `wind`. dir = vinden baugen tyder på. */
 export const lowness = (side, wind, dir) => (side === 'stb' ? -1 : 1) * angleDiff(wind, dir);

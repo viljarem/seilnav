@@ -118,7 +118,7 @@ const PARTS = [
   { group: 'Å seile', id: 'tur', title: 'Din første tur', sub: 'Steg for steg, fra kai til kai', body: () => `
     <p>Velg en dag med 3–6 m/s vind og god sikt. Ta gjerne med en som kan seile.</p>
     ${steps([
-      '<b>Planlegg hjemme.</b> Hold fingeren på kartet der du vil, og velg «Seil hit». Se på vinden, tiden og varslene.',
+      '<b>Planlegg hjemme.</b> Hold fingeren på kartet der du vil, og velg «Seil hit». Se på vinden, tiden og varslene. Prøveseil så turen på skjermen.',
       '<b>Gå ut for motor.</b> Ta på vesten før du kaster loss.',
       `<b>Sett seil</b> der du har god plass. ${goto('sette', 'Slik gjør du')}`,
       '<b>Trykk «Start navigasjon».</b> Seil langs den heltrukne blå streken. Nederst i kartet står kursen, og hvordan seilene skal stå.',
@@ -278,16 +278,17 @@ const PARTS = [
 /** Hele skolen som HTML. */
 export function renderSchool() {
   return `<p class="hint school-intro">Les, og øv på skjermen først. Øv så på sjøen i 3–6 m/s, helst med en som kan seile. Skolen erstatter ikke et seilkurs. I alle tegningene kommer vinden ovenfra.</p>
+  <div class="drillcard"><p><b>Prøveseil på skjermen</b><br>Kryss ut fra hjemmehavna mot vinden. Båten er simulert og følger rådene i appen, og du bestemmer når den skal slå.</p><button type="button" class="primary" data-drill>Start prøveseilas</button></div>
   <p class="school-score" id="school-score"></p>
   ${PARTS.map(p => `${p.group ? `<h3>${p.group}</h3>` : ''}<details class="part" data-part="${p.id}"><summary><span><b>${p.title}</b><small>${p.sub}</small></span>${p.goals ? '<i class="tick" hidden>✓</i>' : ''}</summary><div class="part-body">${p.body()}</div></details>`).join('')}`;
 }
 
 /**
  * Legger skolen inn i `body` (arket som ruller) og kobler til kapitlene og øvelsene.
- * done: { id: true } for øvelsene som er løst, onDone(done) kalles når en ny er løst.
+ * done: { id: true } for øvelsene som er løst, onDone(done) kalles når en ny er løst, onDrill() når prøveseilasen skal starte.
  * Gir { open(id): åpner ett kapittel og lukker de andre, stop(): stopper øvelsene når arket lukkes }.
  */
-export function mountSchool(body, { done = {}, onDone = () => {} } = {}) {
+export function mountSchool(body, { done = {}, onDone = () => {}, onDrill = () => {} } = {}) {
   body.innerHTML = renderSchool();
   const parts = [...body.querySelectorAll('details.part')];
   const score = () => {
@@ -306,6 +307,7 @@ export function mountSchool(body, { done = {}, onDone = () => {} } = {}) {
     const s = e.target.closest('summary'), g = e.target.closest('[data-goto]');
     if (s) { e.preventDefault(); show(s.parentElement.dataset.part, !s.parentElement.open); }
     if (g) show(g.dataset.goto);
+    if (e.target.closest('[data-drill]')) onDrill();
   });
   score();
   return { open: id => { if (parts.some(d => d.dataset.part === id)) show(id); }, stop: () => practice.stop() };

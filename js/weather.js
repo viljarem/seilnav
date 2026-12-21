@@ -4,6 +4,7 @@
 // Data hentes for punkter i et fast rutenett og mellomlagres, slik MET ber om.
 
 import { norm360 } from './nav.js';
+import { nowMs } from './clock.js';
 
 const MET = 'https://api.met.no/weatherapi';
 export const GRID_LAT = 0.02;   // ca. 2,2 km
@@ -28,27 +29,41 @@ const STORE_KEY = 'seilnav.met.v2';
 function loadPersisted() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
-    const now = Date.now();
+    const now = nowMs();
     // Utløpte varsler lastes også: de vises som «gammelt varsel» til et nytt er hentet
     for (const [k, v] of Object.entries(raw)) if (v && now - (v.at || 0) < KEEP_MS) put(k, v);
     localStorage.removeItem('seilnav.met.v1');
   } catch { /* ignorer */ }
 }
-let persistTimer;
+/**
+ * Prøveseilas: klokka i appen går fortere enn i virkeligheten, og starter ved avreisen i planen. Varslene som er hentet,
+ * regnes da som like ferske hele øvelsen (shift = så mange ms klokka er stilt fram), og lageret på enheten røres ikke.
+ */
+let still = false;
+export function freezeWeather(shift) {
+  if (persistTimer) { clearTimeout(persistTimer); writeStore(); } // det som nettopp er hentet, skal ligge på enheten etterpå
+  still = true;
+  for (const v of cache.values()) { if (v.at) v.at += shift; v.exp += shift; }
+  rev++;
+}
+const fresh = hit => still || hit.exp > nowMs();
+let persistTimer = 0;
 function persist() {
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    const now = Date.now();
-    const rows = [...cache].filter(([, v]) => !v.failed && now - (v.at || 0) < KEEP_MS)
-      .sort((x, y) => (y[1].at || 0) - (x[1].at || 0))          // nyeste først
-      .map(([k, v]) => JSON.stringify(k) + ':' + JSON.stringify({ exp: v.exp, at: v.at, series: v.series }));
-    for (let budget = STORE_CHARS; budget > 2e4; budget /= 2) {
-      const parts = []; let size = 0;
-      for (const r of rows) { if (size + r.length > budget) break; size += r.length + 1; parts.push(r); }
-      try { localStorage.setItem(STORE_KEY, '{' + parts.join(',') + '}'); return; }
-      catch { /* fullt lager – prøv med færre punkter */ }
-    }
-  }, 2000);
+  if (!still) persistTimer = setTimeout(writeStore, 2000);
+}
+function writeStore() {
+  persistTimer = 0;
+  const now = nowMs();
+  const rows = [...cache].filter(([, v]) => !v.failed && now - (v.at || 0) < KEEP_MS)
+    .sort((x, y) => (y[1].at || 0) - (x[1].at || 0))          // nyeste først
+    .map(([k, v]) => JSON.stringify(k) + ':' + JSON.stringify({ exp: v.exp, at: v.at, series: v.series }));
+  for (let budget = STORE_CHARS; budget > 2e4; budget /= 2) {
+    const parts = []; let size = 0;
+    for (const r of rows) { if (size + r.length > budget) break; size += r.length + 1; parts.push(r); }
+    try { localStorage.setItem(STORE_KEY, '{' + parts.join(',') + '}'); return; }
+    catch { /* fullt lager – prøv med færre punkter */ }
+  }
 }
 loadPersisted();
 
@@ -88,15 +103,15 @@ function parseOcean(json) {
 /** Mislykket henting: behold forrige varsel (merket som gammelt), og prøv igjen om to minutter. */
 function failed(key) {
   const old = cache.get(key);
-  if (old && !old.failed && old.series) put(key, { ...old, exp: Date.now() + 2 * 60e3, stale: true });
-  else put(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true });
+  if (old && !old.failed && old.series) put(key, { ...old, exp: nowMs() + 2 * 60e3, stale: true });
+  else put(key, { exp: nowMs() + 2 * 60e3, series: null, failed: true });
 }
 
 /** Henter (eller gir fra lager) en tidsserie for et rutenettpunkt. kind = 'wind' | 'ocean'. */
 export function ensure(kind, lat, lng) {
   const key = gridKey(kind, lat, lng);
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return Promise.resolve(hit.series);
+  if (hit && fresh(hit)) return Promise.resolve(hit.series);
   if (inflight.has(key)) return inflight.get(key);
   const la = snap(lat, GRID_LAT).toFixed(4), lo = snap(lng, GRID_LNG).toFixed(4);
   const url = kind === 'wind'
@@ -115,14 +130,14 @@ export function ensure(kind, lat, lng) {
         try { series = kind === 'wind' ? parseWind(await r.json()) : parseOcean(await r.json()); }
         catch (e) { failed(key); throw e; } // avbrutt eller ugyldig svar
         const exp = Date.parse(r.headers.get('Expires') || '');
-        if (exp > Date.now()) ttl = Math.max(10 * 60e3, exp - Date.now());
+        if (exp > nowMs()) ttl = Math.max(10 * 60e3, exp - nowMs());
       } else if (r.status === 422 || r.status === 400 || r.status === 404) {
         ttl = 24 * 3600e3; // punktet ligger på land eller utenfor modellen
       } else {
         failed(key);
         throw new Error('MET svarte ' + r.status);
       }
-      put(key, { exp: Date.now() + ttl, at: Date.now(), series });
+      put(key, { exp: nowMs() + ttl, at: nowMs(), series });
       persist();
       return series;
     } finally { clearTimeout(timer); }
@@ -135,7 +150,7 @@ export function ensure(kind, lat, lng) {
 export function cached(kind, lat, lng) {
   const hit = cache.get(gridKey(kind, lat, lng));
   if (!hit) return undefined;
-  if (hit.exp < Date.now()) return hit.failed ? undefined : (ensure(kind, lat, lng).catch(() => {}), hit.series); // gammelt varsel vises mens nytt hentes
+  if (!fresh(hit)) return hit.failed ? undefined : (ensure(kind, lat, lng).catch(() => {}), hit.series); // gammelt varsel vises mens nytt hentes
   return hit.series;
 }
 

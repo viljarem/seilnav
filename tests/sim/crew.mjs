@@ -23,12 +23,51 @@ export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'n�
   : /^Nær/.test(m) ? 'nær' : /^Grunt her/.test(m) ? 'grunt her' : /^Ingen vind/.test(m) ? 'ingen vind' : m ? 'annet: ' + m : '';
 
 /**
+ * Prøveseilasen (js/drill.js): appen seiler båten selv, og en elev trykker «Slå» når knappen lyser.
+ * opts: wait() → sekunder eleven bruker på å trykke, verbose, each(v, out) kalles etter hvert sekund på sjøen.
+ * Gir det samme som follow (tidene er sekunder på sjøen), og real = sekunder foran skjermen, over = oppsummeringen.
+ */
+export async function practise(t, opts = {}) {
+  const out = { end: 'tid ute', pos: null, boards: 0, toasts: [], secs: 0, real: 0, over: '', turns: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
+  let last = '', lastMain = null, lastKind = null, press = null, side = '';
+  for (let i = 0; i < 24000 && out.secs < 9000; i++) { // 100 ms om gangen foran skjermen
+    const was = t.drill.t;
+    await tick(t, 100); out.real += 0.1;
+    const d = t.drill, v = view(), b = d.boat;
+    if (v.toast && !out.toasts.includes(v.toast)) out.toasts.push(v.toast);
+    out.pos = { lat: b.lat, lng: b.lng };
+    if (d.over) { out.over = d.over; out.end = /^Fremme/.test(d.over) ? 'fremme' : /^Bra/.test(d.over) ? 'nær målet' : 'på grunn'; if (out.end === 'på grunn') { out.aground++; out.agroundAt.push({ s: out.secs, ...out.pos, main: lastMain, sub: last }); } break; }
+    // Eleven ser at knappen lyser, og trykker litt etter
+    if ($('dr-turn').classList.contains('now') && !$('dr-turn').disabled) {
+      press ??= out.real + (opts.wait ? opts.wait() : 1.5);
+      if (out.real >= press) { t.drillTurn(); out.turns++; press = null; }
+    } else press = null;
+    if (d.t === was) continue; // klokka på sjøen står (eller går sakte)
+    out.secs = Math.round((d.t - d.t0) / 1000);
+    if (v.alert) out.alerts++;
+    if (d.power && t.route.mode !== 'motor') out.tight++;
+    const s = (/(styrbord|babord) halse/.exec(v.tag) || [])[1] || '';
+    if (s && s !== side) { side = s; out.boards++; }
+    if (d.rerouted === d.t) out.reroutes++;
+    if (await shallow(out.pos)) { out.aground++; if (out.agroundAt.length < 4) out.agroundAt.push({ s: out.secs, lat: +b.lat.toFixed(5), lng: +b.lng.toFixed(5), main: v.main, sub: v.sub, alert: v.alert }); }
+    const line = `${v.main} | ${v.sub}${v.note ? ' | MERKNAD: ' + v.note : ''}${v.alert ? ' | VARSEL: ' + v.alert : ''} | ${$('dr-text').textContent}`;
+    if (line.replace(/\d+/g, '#') !== last.replace(/\d+/g, '#')) { last = line; const l = `[${out.secs} s (${out.real.toFixed(0)} s), baugen ${Math.round(b.hdg ?? 0)}°, ${b.sog.toFixed(1)} kn] ${line}`; out.log.push(l); if (opts.verbose) console.log('     ' + l); }
+    if (v.main !== lastMain) { out.hist.push({ s: out.secs, main: v.main, sub: v.sub }); lastMain = v.main; }
+    const k = kind(v.main);
+    if (k !== lastKind) { out.kinds.push({ s: out.secs, k, main: v.main, sub: v.sub }); lastKind = k; }
+    if (opts.each) await opts.each(v, out);
+  }
+  return out;
+}
+
+/**
  * Seiler fra `from` til appen ikke har mer å si. opts:
  *  kn (fart gjennom vannet, standard 5,1), maxSecs, verbose, each(v, out) kalles hvert sekund med det appen viser,
  *  noise: tilfeldig tall-funksjon → GPS med støy (posisjon ±3 m, kurs ±4°, fart ±0,3 kn), og et slag koster tid og fart.
  *  current: { to, kn } → strømmen flytter båten.
  *  compass: styr tallet i rådet på kompasset (se over). wind: { dir } = vinden der båten er (for avdrift),
  *           lee: avdrift i forhold til det appen regner med (standard 1,25), motor: ingen avdrift.
+ *  turns: båten bruker tid på å svinge (8° i sekundet) og mister fart i svingen, slik den gjør i virkeligheten.
  *  real: { dir } = der vinden virkelig kommer fra. close: så nær den kommer mannskapet over grunn (standard 48°). useWind: mannskapet trykker «Bruk vind fra …» når knappen vises.
  * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, alerts, tight, hints, toasts, log, hist }.
  */
@@ -39,6 +78,7 @@ export async function follow(t, from, opts = {}) {
   const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.707; };
   let cog = opts.cog0 ?? null, last = '', lastMain = null, lastKind = null, slow = 0;
   let side = null, told = cog; // halsen mannskapet seiler på, og kursen i rådet det følger
+  let way = null; // turns: dit baugen (eller kursen over grunn) peker akkurat nå
   let hdg = null, trim = 0, trimmed = -999; // kompass: kursen som styres, og det mannskapet har lagt til etter hint fra appen
   while (out.secs < (opts.maxSecs || 6000)) {
     const w = view();
@@ -92,12 +132,19 @@ export async function follow(t, from, opts = {}) {
     }
     if (/mer til (styrbord|babord)/.test(w.sub)) out.hintSecs++;
     if (slow > 0) { slow--; speed *= 0.6; }
+    let to = opts.compass ? hdg ?? cog : cog;
+    if (opts.turns) {
+      way ??= to;
+      const d = angleDiff(way, to);
+      if (Math.abs(d) > 30) slow = 10;
+      to = way = (way + Math.max(-8, Math.min(8, d)) + 360) % 360;
+    }
     // Ett sekund
     const was = out.pos;
-    let sog = speed, over = cog;
+    let sog = speed, over = to;
     if (opts.compass) {
       // Båten går dit baugen peker, flyttet bort fra vinden med avdriften, og strømmen flytter den i tillegg
-      let thru = hdg ?? cog;
+      let thru = to;
       if (!power && opts.wind) { const rel = angleDiff(thru, opts.wind.dir); thru += (rel > 0 ? -1 : 1) * leeway(rel) * (opts.lee ?? 1.25); }
       out.pos = move(out.pos, thru, speed / 3600);
       if (opts.current) out.pos = move(out.pos, opts.current.to, opts.current.kn / 3600);
@@ -105,10 +152,10 @@ export async function follow(t, from, opts = {}) {
     } else {
       // Mannskapet holder kursen over grunn. Med strøm må baugen peke opp mot den, og farten over grunn blir en annen.
       if (opts.current) {
-        const rel = (opts.current.to - cog) * Math.PI / 180, along = opts.current.kn * Math.cos(rel), across = opts.current.kn * Math.sin(rel);
+        const rel = (opts.current.to - to) * Math.PI / 180, along = opts.current.kn * Math.cos(rel), across = opts.current.kn * Math.sin(rel);
         sog = Math.max(0.3, Math.sqrt(Math.max(0, speed * speed - across * across)) + along);
       }
-      out.pos = move(out.pos, cog, sog / 3600);
+      out.pos = move(out.pos, to, sog / 3600);
     }
     if (rnd) {
       const p = move(out.pos, rnd() * 360, Math.abs(gauss()) * 3 / 1852);

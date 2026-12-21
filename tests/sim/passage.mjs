@@ -1,7 +1,8 @@
 // Én tilfeldig seilas i Sunnhordland: «Seil hit» mellom to tilfeldige steder på sjøen, i tilfeldig vind,
 // med et mannskap som følger rådene sekund for sekund (se crew.mjs). Skriver én linje JSON med resultatet.
-// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [-v]
+// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [--turns] [--drill] [-v]
 //   --noise    GPS med støy, og slag som koster tid og fart
+//   --turns    et slag tar 12 sekunder og koster fart, og kursen svinger gjennom vinden imens (ellers er båten straks på neste baug)
 //   --motor    turen går for motor
 //   --current  strøm på 0,3–0,8 m/s (0,6–1,6 kn) i tilfeldig retning, som også flytter båten
 //   --compass  mannskapet styrer tallet i rådet på kompasset (strøm og avdrift setter båten til siden),
@@ -9,9 +10,11 @@
 //   --shift    vinden kommer 20° fra siden av det varselet sier, så båten kommer ikke så høyt som rådet på den ene baugen
 //   --wide     mannskapet seiler for lavt: ikke nærmere enn 60° fra vinden på noen av baugene
 //   --usewind  mannskapet trykker «Bruk vind fra …» når appen foreslår det (sammen med --shift)
+//   --drill    prøveseilasen i appen («Prøveseil turen på skjermen»): appen seiler båten selv, og eleven trykker «Slå»
+//              etter 1–3 sekunder. Kan brukes sammen med --motor og --current
 //   -v         skriv rådene underveis
 import { loadApp, gps, tick, settle, errors, $, wx, ask } from './env.mjs';
-import { follow } from './crew.mjs';
+import { follow, practise } from './crew.mjs';
 
 const arg = f => process.argv.includes(f);
 const seedNo = +(process.argv[2] || 1);
@@ -45,13 +48,13 @@ t.planTrip(B);
 for (let i = 0; i < 400 && (t.trip.busy || !t.trip.alts); i++) await tick(t, 250);
 const sum = { seed: seedNo, wind: `${windDir}°/${windMs}`, ...(current ? { current: `${current.to}°/${(current.ms * 1.943844).toFixed(1)} kn` } : {}), A: [+A.lat.toFixed(4), +A.lng.toFixed(4)], B: [+B.lat.toFixed(4), +B.lng.toFixed(4)], wps: t.route.wps.length };
 if (!t.trip.alts) { console.log(JSON.stringify({ ...sum, end: 'ingen rute: ' + $('br-status').textContent.slice(0, 80) })); process.exit(0); }
-t.startNav();
-for (let i = 0; i < 5; i++) await tick(t);
+const drill = arg('--drill');
+if (drill) { await t.startDrill('tur'); if (!t.drill) { console.log(JSON.stringify({ ...sum, end: 'øvelsen startet ikke: ' + $('toast').textContent })); process.exit(0); } }
+else { t.startNav(); for (let i = 0; i < 5; i++) await tick(t); }
 
 const bad = [], subs = [], subEx = [];
 let subFlips = 0;
-const r = await follow(t, A, { kn: arg('--motor') ? 6 : 5.1, noise: arg('--noise') ? noise : null, current: current && { to: current.to, kn: current.ms * 1.943844 },
-  compass: arg('--compass'), wind: { dir: windDir + shift }, real: shift || arg('--wide') ? { dir: (windDir + shift + 360) % 360 } : null, close: arg('--wide') ? 60 : 48, useWind: arg('--usewind'), motor: arg('--motor'), verbose: arg('-v'), each: (w, out) => {
+const each = (w, out) => {
   // Tekst som avslører en regnefeil
   for (const k of ['main', 'sub', 'note', 'alert', 'instr', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
   // Underteksten som vipper mellom to begrunnelser med tre sekunders mellomrom
@@ -59,11 +62,13 @@ const r = await follow(t, A, { kn: arg('--motor') ? 6 : 5.1, noise: arg('--noise
   const n = subs.length;
   // (Et styrehint som kommer og blir borte igjen fordi mannskapet rettet opp, er ikke vipping.)
   if (n >= 7 && subs[n - 1] !== subs[n - 4] && subs[n - 1] === subs[n - 7] && !/^Du holder/.test(subs[n - 1]) && !/^Du holder/.test(subs[n - 4])) { subFlips++; if (subEx.length < 3) subEx.push(`${out.secs} s «${subs[n - 4]}» ↔ «${subs[n - 1]}»`); }
-} });
+};
+const r = drill ? await practise(t, { wait: () => 1 + 2 * noise(), verbose: arg('-v'), each }) : await follow(t, A, { kn: arg('--motor') ? 6 : 5.1, noise: arg('--noise') ? noise : null, current: current && { to: current.to, kn: current.ms * 1.943844 },
+  compass: arg('--compass'), wind: { dir: windDir + shift }, real: shift || arg('--wide') ? { dir: (windDir + shift + 360) % 360 } : null, close: arg('--wide') ? 60 : 48, turns: arg('--turns'), useWind: arg('--usewind'), motor: arg('--motor'), verbose: arg('-v'), each });
 // Råd som vipper: A → B → A innen 12 sekunder. Uten støy sammenlignes hele rådet, med støy typen råd (kursen flytter seg da litt hele tiden).
 const h = arg('--noise') ? r.kinds.map(x => ({ ...x, main: x.k })) : r.hist, flips = [];
 for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
 console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
   hints: r.hints, hintSecs: r.hintSecs, ...(shift ? { shift, asked: r.asked } : {}), adopted: r.toasts.filter(x => /Rådet er rettet/.test(x)).map(x => x.replace(/^.*trolig fra |\. Rådet.*$/g, '')),
-  subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
+  ...(drill ? { turns: r.turns, real: Math.round(r.real), over: r.over } : {}), subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
 process.exit(0);
