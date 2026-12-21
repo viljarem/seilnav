@@ -106,7 +106,7 @@ h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600;
 
 /* ---------- Bunnlinje ---------- */
 #bar {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(72px, 1fr); /* «Innstillinger» trenger mest plass */
   background: var(--panel); border-top: 1px solid var(--line);
   padding: 4px calc(env(safe-area-inset-right) + 4px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 4px);
   z-index: 1000;
@@ -183,7 +183,7 @@ tr.current td { color: var(--accent); font-weight: 700; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: 14px; }
 dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 
-/* Merkeskole */
+/* Sjømerkene i seilskolen */
 .school { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .school figure { margin: 0; background: var(--btn); border-radius: 12px; padding: 10px; text-align: center; }
 .school svg { width: 54px; height: 96px; }
@@ -375,3 +375,112 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
 .bestlist button.best { border-color: var(--ok); }
 .bestlist button.best i { color: var(--ok); font-style: normal; font-weight: 700; }
 .bestlist button[aria-pressed=true] { border: 2px solid var(--accent); }
+
+/* ---------- Seilskolen ---------- */
+#sheet-school { max-height: 86vh; }
+#school-body { padding-bottom: 28px; }
+@media (min-width: 820px) { #sheet-school { width: 460px; max-height: calc(100vh - 170px); } }
+.school-intro { font-size: 14px; }
+.school-score { margin: 0; font-size: 14px; font-weight: 700; color: var(--ok); }
+.school-score:empty { display: none; }
+details.part { margin: 0; padding: 0; border-top: 0; border-bottom: 1px solid var(--line); }
+details.part > summary { min-height: 58px; padding: 6px 0; display: flex; align-items: center; gap: 10px; color: var(--ink); list-style: none; cursor: pointer; }
+details.part > summary::-webkit-details-marker { display: none; }
+details.part > summary > span { flex: 1; display: grid; }
+details.part > summary b { font-size: 17px; line-height: 1.25; }
+details.part > summary small { font-size: 13px; font-weight: 400; color: var(--muted); }
+details.part > summary::after { content: ''; width: 9px; height: 9px; flex: none; margin: 0 6px 4px 0; border: solid var(--muted); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+details.part[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
+details.part[open] > summary b { color: var(--accent); }
+.tick { font-style: normal; font-weight: 800; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; background: var(--ok); color: var(--panel); font-size: 14px; }
+.part-body { padding: 2px 0 18px; font-size: 15.5px; }
+.part-body p { margin: 8px 0; }
+.part-body h4 { font-size: 15px; margin: 18px 0 4px; }
+.part-body ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 6px; }
+.steps { list-style: none; counter-reset: s; margin: 8px 0; padding: 0; display: grid; gap: 9px; }
+.steps > li { counter-increment: s; position: relative; padding-left: 34px; min-height: 24px; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; background: var(--tack); color: var(--panel); font-weight: 700; font-size: 13px; }
+.words { margin: 8px 0; display: grid; grid-template-columns: 86px 1fr; gap: 8px 12px; }
+.words dt { font-weight: 700; }
+.words dd { margin: 0; }
+.link { border: 0; background: none; padding: 4px 0; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.callout { border-left: 6px solid var(--danger); background: var(--btn); border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+/* Tegningene */
+.figbox { background: var(--btn); border-radius: 14px; margin: 8px 0; overflow: hidden; }
+.figbox svg { display: block; width: 100%; height: auto; }
+.figbox.round { width: 100%; aspect-ratio: 1; border-radius: 50%; margin: 0; touch-action: none; cursor: grab; }
+#beat .figbox { width: min(100%, 54vh); margin: 8px auto; }
+.figbox.round svg, .figbox svg * { pointer-events: none; }
+.figbox.round.bang { background: var(--danger); }
+.frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.frames figure, .rigs figure { margin: 0; }
+.frames svg { display: block; width: 100%; background: var(--btn); border-radius: 12px; }
+.frames figcaption { font-size: 13px; line-height: 1.3; margin-top: 5px; }
+.rigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; background: var(--btn); border-radius: 14px; padding: 10px 6px; margin: 8px 0; text-align: center; }
+.rigs svg { display: block; width: 100%; max-height: 110px; }
+.rigs figcaption { font-size: 12px; line-height: 1.25; margin-top: 4px; }
+.rigs figcaption b { display: block; }
+.f-label { font: 600 10px var(--font); fill: var(--ink); }
+.f-label.soft { fill: var(--muted); font-size: 9.5px; }
+.f-label.small { font-size: 7px; }
+.f-ring { fill: none; stroke: var(--line); stroke-width: 1; }
+.f-wake { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; opacity: .6; }
+.f-sea { fill: #d7e9f3; }
+.f-land { fill: #e9d8a6; stroke: #a08a4e; stroke-width: 1.2; }
+.f-lay { fill: none; stroke: #64748b; stroke-width: 1.6; stroke-dasharray: 6 6; }
+.f-track { fill: none; stroke: var(--track); stroke-width: 2.4; opacity: .7; stroke-linejoin: round; }
+.f-course { fill: none; stroke: var(--tack); stroke-width: 4; stroke-linecap: round; }
+.f-buoy { fill: #f5c400; stroke: #1b1b1b; stroke-width: 1.6; }
+.f-house { fill: var(--muted); }
+.f-ahead { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 3 4; stroke-linecap: round; }
+.you .f-hull { stroke: var(--accent); stroke-width: 3; }
+.you .f-ahead { stroke: var(--accent); }
+.f-rig { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; }
+.f-cloth { fill: var(--tack); fill-opacity: .28; stroke: var(--tack); stroke-width: 1.6; stroke-linejoin: round; }
+:root[data-theme=dark] .f-sea { fill: #16304a; }
+:root[data-theme=dark] .f-land { fill: #4d4429; stroke: #8d7c4b; }
+:root[data-theme=dark] .f-track { stroke: #93a4b5; }
+:root[data-theme=dark] .f-lay { stroke: #93a4b5; }
+:root[data-theme=night] .f-sea { fill: #120000; }
+:root[data-theme=night] .f-land { fill: #330b06; stroke: var(--muted); }
+:root[data-theme=night] .f-lay { stroke: var(--muted); }
+:root[data-theme=night] .f-buoy { fill: var(--ink); stroke: #000; }
+/* Øvelsene */
+.try-task { display: grid; gap: 1px; min-height: 64px; align-content: center; margin: 0 0 4px !important; }
+.try-task small { font-size: 13px; font-weight: 700; color: var(--muted); }
+.try-task small.ok { color: var(--ok); }
+.try-task b { font-size: 17px; line-height: 1.3; }
+/* Knappene står på hver side av båten, der tommelen er – så får alt plass på en telefon uten å rulle */
+.try-helm { display: grid; grid-template-columns: 62px minmax(150px, 250px) 62px; justify-content: space-between; align-items: end; gap: 4px; }
+.try-helm button { height: 78px; padding: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--btn); color: var(--btn-ink); font-weight: 600; font-size: 12px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.try-helm button i { display: block; font-style: normal; font-size: 26px; line-height: 1.1; }
+.try-helm button:active { background: var(--line); }
+.try-read { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.try-read b { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 78px; }
+.try-read span { flex: 1; color: var(--muted); font-size: 14px; line-height: 1.2; }
+.actions.big button { padding: 0 8px; }
+#way .actions button { font-size: 16px; }
+.try-read button { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--btn-ink); font-weight: 600; font-size: 14px; cursor: pointer; }
+@media (max-width: 359px) { .try-read { gap: 6px; } .try-read b { font-size: 21px; min-width: 66px; } .try-read button { padding: 0 8px; font-size: 13px; } }
+.meter { height: 8px; border-radius: 4px; background: var(--btn); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--warn); border-radius: 4px; }
+.meter i.good { background: var(--ok); }
+.try-say { min-height: 4.1em; line-height: 1.35; font-size: 15px; margin: 6px 0 !important; }
+.try-say.right, .try-say.wrong { border-left: 5px solid var(--ok); padding-left: 10px; }
+.try-say.wrong { border-left-color: var(--danger); }
+.sheetline { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.sheetline input { width: 100%; height: 40px; accent-color: var(--tack); margin: 0; }
+/* Forklaring på strekene i kartet */
+.lines { list-style: none; padding: 0 !important; gap: 10px !important; }
+.lines li { display: grid; grid-template-columns: 60px 1fr; gap: 12px; align-items: start; }
+.lines svg { width: 60px; height: 24px; background: var(--btn); border-radius: 6px; }
+.lines path, .lines circle { fill: none; stroke-linecap: round; }
+.l-case { stroke: var(--casing); stroke-width: 8; } .l-now { stroke: var(--tack); stroke-width: 4.5; }
+.l-then { stroke: var(--tack); stroke-width: 3.2; stroke-dasharray: 7 7; }
+.lines .l-turn { fill: var(--casing); stroke: var(--tack); stroke-width: 4.5; }
+.l-route { stroke: var(--accent); stroke-width: 3.6; } .lines .l-wp { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
+.l-cog { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 1 6; }
+.l-track { stroke: var(--track); stroke-width: 3; opacity: .75; }
+.lines .l-shoal { stroke: #dc2626; stroke-width: 3; fill: rgba(220, 38, 38, .35); }
+.l-lay { stroke: #64748b; stroke-width: 2.2; stroke-dasharray: 6 6; }
+:root[data-theme=night] .l-shoal, :root[data-theme=night] .l-lay { stroke: var(--ink) !important; }

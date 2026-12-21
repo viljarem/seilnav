@@ -65,14 +65,14 @@ const { open, tick, view, text, check, done, sailTo } = require('./helpers.cjs')
   check('kartlag kan byttes', await page.evaluate(() => [...document.querySelectorAll('img.leaflet-tile')].some(i => /\/topo\//.test(i.src))));
   await page.check('#base-choices input[value=sjokart]');
   await page.click('#open-school'); await tick(app, 300);
-  check('merkeskolen åpner', (await text(page, '#school-body')).length > 200);
+  check('«Merkeskole» åpner kapitlet om sjømerker', await page.isVisible('[data-part=merker] .school') && !(await page.isVisible('#try')));
   await page.click('#sheet-school .close');
   await page.click('#btn-settings'); await tick(app, 300);
   await page.fill('#st-draft', '2.1'); await page.dispatchEvent('#st-draft', 'change'); await tick(app, 300);
   check('dypgang endrer minste dybde for ruter', /2,50 m/.test(await text(page, '#st-mindepth')), await text(page, '#st-mindepth'));
   await page.check('input[name=theme][value=night]'); await tick(app, 300);
   check('nattlys kan velges', await page.evaluate(() => document.documentElement.dataset.theme) === 'night');
-  check('versjonen vises', /trinn 7/.test(await text(page, '#app-version')), await text(page, '#app-version'));
+  check('versjonen vises', /trinn 8/.test(await text(page, '#app-version')), await text(page, '#app-version'));
   await done(app, true);
 
   // På en liten skjerm dekker rutearket nesten hele kartet. Kartet skal likevel vise ruten i et fornuftig utsnitt.

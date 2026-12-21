@@ -61,7 +61,7 @@ export function noGo(from, r = 52, half = NOGO) {
   return `<path class="f-nogo" d="M0 0L${p(from - half)}A${r} ${r} 0 0 1 ${p(from + half)}Z"/>`;
 }
 /** Buet pil foran baugen: båten skal svinge til denne siden ('stb' eller 'port'). */
-function turnArrow(to, r = 31) {
+export function turnArrow(to, r = 31) {
   const k = to === 'stb' ? 1 : -1, p = (d, q = r) => `${n1(Math.sin(d * RAD) * q * k)} ${n1(-Math.cos(d * RAD) * q)}`;
   return `<path class="f-turn" d="M${p(4)}A${r} ${r} 0 0 ${k > 0 ? 1 : 0} ${p(74)}"/><path class="f-turnhead" d="M${p(96)}L${p(72, r + 9)}L${p(72, r - 9)}Z"/>`;
 }

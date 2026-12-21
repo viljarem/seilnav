@@ -2,7 +2,7 @@
 import { distanceNm, bearing, angleDiff, norm360, crossTrack, routeLegs, fmtDeg, fmtKn, fmtNm, fmtLat, fmtLng, fmtDuration, fmtTime } from './nav.js';
 import { load, save, loadSettings, saveSettings } from './store.js';
 import { fetchSeamarks, describe, markColour, isInteresting } from './seamarks.js';
-import { renderSchool } from './school.js';
+import { mountSchool } from './school.js';
 import { ensure, cached, usable, nearest, fetchedAt, windAt, oceanAt, compass, windColour, beaufortName, GRID_LAT, GRID_LNG } from './weather.js';
 import { tides, levelNow } from './tide.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnWord, hardGybe, NOW_LAND_S } from './sailing.js';
@@ -61,7 +61,7 @@ function makeBase(b) {
   return L.tileLayer(KV_REST(b.layer), { maxNativeZoom: b.maxNative, maxZoom: 19, attribution: KV_ATTR, crossOrigin: true });
 }
 
-const APP_VERSION = '2026-12-21 · trinn 7';
+const APP_VERSION = '2026-12-21 · trinn 8';
 let map, baseLayer, underLayer, osmSeamarks;
 const baseLayers = {};
 
@@ -1765,6 +1765,15 @@ function renderAlert() {
     if (hz.show) h = `<b>${hz.kind === 'land' ? 'Land' : 'Grunt'} forut</b> om ${hz.mins < 1 ? 'under 1 min' : 'ca. ' + Math.round(hz.mins) + ' min'} (${far}) på denne kursen`;
   }
   if (h !== alertHtml) { alertHtml = h; $('alert').innerHTML = h; $('alert').hidden = !h; }
+  if (h) remind($('alert').textContent);
+}
+let reminded = { key: '', t: 0 };
+/** Et åpent ark (skolen, været …) dekker panelene nederst. Når noe haster, vises det også øverst på skjermen. */
+function remind(text) {
+  const key = text.replace(/\d+/g, '#'), now = Date.now();
+  if (!openId || (key === reminded.key && now - reminded.t < 15000)) return;
+  reminded = { key, t: now };
+  toast(text, 8000);
 }
 
 // ---------- Seilassistent: panel og linjer i kartet ----------
@@ -1825,6 +1834,7 @@ function renderAssist() {
   }
   setHidden(el, false);
   el.classList.toggle('urgent', !!hl.urgent);
+  if (hl.urgent) remind(hl.main);
   el.classList.toggle('soon', !!hl.soon);
   el.classList.toggle('warn', !!note);
 
@@ -2306,21 +2316,25 @@ function openMark(m) {
 
 // ---------- Ark (paneler) ----------
 let openId = null;
+let school = null; // seilskolen lages første gang den åpnes, og står så der du slapp
 function openSheet(id) {
   document.querySelectorAll('.sheet').forEach(s => { s.hidden = s.id !== id; });
   openId = id;
+  if (id === 'sheet-school' && !school) school = mountSchool($('school-body'), { done: load('school.v1', {}), onDone: done => save('school.v1', done) });
+  else if (id !== 'sheet-school') school?.stop();
   document.querySelectorAll('#bar [data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === id || (b.id === 'btn-route' && addMode)));
   if (id === 'sheet-route') renderRoute();
   if (id === 'sheet-settings') renderSettings();
   if (id === 'sheet-wx') renderWxSheet();
   showWxBar();
 }
-/** Åpner seilskolen, på delen `part` når den er oppgitt. */
+/** Åpner seilskolen, på kapitlet `part` når det er oppgitt. */
 function openSchool(part = null) {
-  $('school-body').innerHTML = renderSchool();
   openSheet('sheet-school');
+  if (part) school.open(part);
 }
 function closeSheets() {
+  school?.stop();
   document.querySelectorAll('.sheet').forEach(s => { s.hidden = true; });
   openId = null;
   document.querySelectorAll('#bar [data-sheet]').forEach(b => b.classList.toggle('on', b.id === 'btn-route' && addMode));

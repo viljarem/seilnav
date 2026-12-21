@@ -45,6 +45,10 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5" fill="none"/><path d="m2 17.5 10 5 10-5" fill="none"/></svg>
     <span>Kart</span>
   </button>
+  <button id="btn-school" type="button" data-sheet="sheet-school">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3v13H4.5Q9 10 11 3Z" stroke-linejoin="round"/><path d="M14 6.5Q18.5 11 19 16h-5Z" fill="none" stroke-linejoin="round"/><path d="M3 19h18l-2 2.5H5.5Z" stroke-linejoin="round" stroke-width="1.2"/></svg>
+    <span>Lær</span>
+  </button>
   <button id="btn-settings" type="button" data-sheet="sheet-settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none"/></svg>
     <span>Innstillinger</span>
@@ -186,9 +190,9 @@
   </div>
 </section>
 
-<!-- Merkeskole -->
-<section class="sheet" id="sheet-school" aria-label="Merkeskole" hidden>
-  <div class="sheet-head"><h2>Merkeskole</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+<!-- Seilskole (innholdet: js/school.js og js/practice.js) -->
+<section class="sheet" id="sheet-school" aria-label="Seilskole" hidden>
+  <div class="sheet-head"><h2>Seilskole</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body" id="school-body"></div>
 </section>
 
@@ -248,6 +252,7 @@
     <h2>Velkommen om bord</h2>
     <p>Seilnav er et hjelpemiddel. Det er ikke et sertifisert navigasjonssystem.</p>
     <p>Ha alltid offisielle sjøkart eller godkjent kartplotter tilgjengelig, og hold utkikk.</p>
+    <p>Ny i seiling? Trykk <b>Lær</b> nederst. Der kan du øve på skjermen først.</p>
     <button id="disclaimer-ok" class="primary" type="button">Forstått</button>
   </div>
 </div>

@@ -16,7 +16,7 @@ const len = v => Math.hypot(v[0], v[1]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const f1 = n => fmtKn(n);
 
-function pointOfSail(twa) {
+export function pointOfSail(twa) {
   if (twa < 60) return 'bidevind';
   if (twa < 110) return 'slør';
   if (twa < 150) return 'rom vind';
