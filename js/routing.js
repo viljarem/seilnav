@@ -78,9 +78,14 @@ export function bestRoute(start, end, depart, cfg, weather) {
   return call({ type: 'route', start, end, depart, cfg, weather });
 }
 
-/** Sjekk etappene i en rute mot dybdedata. */
-export function checkRoute(wps, cfg) {
-  return call({ type: 'check', wps, cfg });
+/** Sjekk etappene i en rute mot dybdedata. opts: {clearM, skipM} (se router-worker.js). */
+export function checkRoute(wps, cfg, opts = {}) {
+  return call({ type: 'check', wps, cfg, ...opts });
+}
+
+/** Avstand til land eller for grunt vann langs stråler fra en posisjon. */
+export function rayCast(origin, rays, minDepth) {
+  return call({ type: 'rays', origin, rays, minDepth });
 }
 
 /** Område med dybdedata: lastes fra indeksen over fliser. Før den er lastet brukes et grovt rektangel. */
@@ -90,7 +95,25 @@ fetch(new URL('../data/depth/index.json', import.meta.url)).then(r => r.ok ? r.j
   if (!ix) return;
   depthIndex = { ...ix, set: new Set(ix.tiles) };
   COVERAGE.name = ix.name;
+  setTimeout(() => storeDepthOffline(ix), 20000);
 }).catch(() => {});
+
+/**
+ * Henter alle dybdeflisene én gang (ca. 4 MB) i bakgrunnen. Service workeren lagrer dem,
+ * slik at ruteberegning og varsel om grunt vann virker også uten dekning.
+ */
+async function storeDepthOffline(ix) {
+  const mark = `${ix.version}:${ix.tiles.length}`;
+  try {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller || localStorage.getItem('seilnav.depthStored') === mark) return;
+    const urls = ix.tiles.flatMap(k => [`../data/depth/f/${k}.bin.gz`, `../data/depth/c/${k}.bin.gz`]).map(u => new URL(u, import.meta.url));
+    let failed = 0;
+    await Promise.all([0, 1].map(async () => {
+      while (urls.length) { try { const r = await fetch(urls.pop()); if (!r.ok) failed++; else await r.arrayBuffer(); } catch { failed++; } }
+    }));
+    if (!failed) localStorage.setItem('seilnav.depthStored', mark);
+  } catch { /* prøver igjen neste gang appen åpnes */ }
+}
 export const covered = p => {
   if (!depthIndex) return p.lat > COVERAGE.lat0 && p.lat < COVERAGE.lat1 && p.lng > COVERAGE.lon0 && p.lng < COVERAGE.lon1;
   const ix = depthIndex;

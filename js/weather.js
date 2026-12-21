@@ -18,22 +18,33 @@ const queue = [];
 export const snap = (v, step) => Math.round(v / step) * step;
 export const gridKey = (kind, lat, lng) => `${kind}:${snap(lat, GRID_LAT).toFixed(2)}:${snap(lng, GRID_LNG).toFixed(2)}`;
 
+const KEEP_MS = 36 * 3600e3;   // et varsel beholdes så lenge, så appen har vind og strøm også uten nett
+const STORE_CHARS = 1.5e6;     // øvre grense for lageret (localStorage rommer ca. 2,5 millioner tegn i Safari)
+const STORE_KEY = 'seilnav.met.v2';
+
 function loadPersisted() {
   try {
-    const raw = JSON.parse(localStorage.getItem('seilnav.met.v1') || '{}');
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     const now = Date.now();
-    for (const [k, v] of Object.entries(raw)) if (v.exp > now) cache.set(k, v);
+    // Utløpte varsler lastes også: de vises som «gammelt varsel» til et nytt er hentet
+    for (const [k, v] of Object.entries(raw)) if (v && now - (v.at || 0) < KEEP_MS) cache.set(k, v);
+    localStorage.removeItem('seilnav.met.v1');
   } catch { /* ignorer */ }
 }
 let persistTimer;
 function persist() {
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
-    try {
-      const obj = {}, now = Date.now();
-      for (const [k, v] of cache) if (v.exp > now && !v.failed) obj[k] = v;
-      localStorage.setItem('seilnav.met.v1', JSON.stringify(obj));
-    } catch { /* fullt lager – hopp over */ }
+    const now = Date.now();
+    const rows = [...cache].filter(([, v]) => !v.failed && now - (v.at || 0) < KEEP_MS)
+      .sort((x, y) => (y[1].at || 0) - (x[1].at || 0))          // nyeste først
+      .map(([k, v]) => JSON.stringify(k) + ':' + JSON.stringify({ exp: v.exp, at: v.at, series: v.series }));
+    for (let budget = STORE_CHARS; budget > 2e4; budget /= 2) {
+      const parts = []; let size = 0;
+      for (const r of rows) { if (size + r.length > budget) break; size += r.length + 1; parts.push(r); }
+      try { localStorage.setItem(STORE_KEY, '{' + parts.join(',') + '}'); return; }
+      catch { /* fullt lager – prøv med færre punkter */ }
+    }
   }, 2000);
 }
 loadPersisted();
@@ -53,20 +64,29 @@ function pump() {
   }
 }
 
+const r2 = v => Math.round(v * 100) / 100;
+
 function parseWind(json) {
   return (json.properties?.timeseries || []).map(t => {
     const d = t.data.instant.details;
     return { t: Date.parse(t.time), dir: d.wind_from_direction, ms: d.wind_speed, gust: d.wind_speed_of_gust ?? null,
-      temp: d.air_temperature ?? null, sym: t.data.next_1_hours?.summary?.symbol_code || t.data.next_6_hours?.summary?.symbol_code || null };
+      temp: d.air_temperature ?? null, fog: d.fog_area_fraction >= 50 ? 1 : 0 };
   }).filter(x => x.dir != null && x.ms != null);
 }
 
 function parseOcean(json) {
   return (json.properties?.timeseries || []).map(t => {
     const d = t.data.instant.details;
-    return { t: Date.parse(t.time), curTo: d.sea_water_to_direction ?? null, curKn: d.sea_water_speed != null ? d.sea_water_speed * MS_TO_KN : null,
+    return { t: Date.parse(t.time), curTo: d.sea_water_to_direction ?? null, curKn: d.sea_water_speed != null ? r2(d.sea_water_speed * MS_TO_KN) : null,
       wave: d.sea_surface_wave_height ?? null, waveFrom: d.sea_surface_wave_from_direction ?? null, sst: d.sea_water_temperature ?? null };
   });
+}
+
+/** Mislykket henting: behold forrige varsel (merket som gammelt), og prøv igjen om to minutter. */
+function failed(key) {
+  const old = cache.get(key);
+  if (old && !old.failed && old.series) cache.set(key, { ...old, exp: Date.now() + 2 * 60e3, stale: true });
+  else cache.set(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true });
 }
 
 /** Henter (eller gir fra lager) en tidsserie for et rutenettpunkt. kind = 'wind' | 'ocean'. */
@@ -82,19 +102,20 @@ export function ensure(kind, lat, lng) {
   const p = schedule(async () => {
     let r;
     try { r = await fetch(url); }
-    catch (e) { cache.set(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true }); throw e; } // nettfeil: prøv igjen om 2 min
+    catch (e) { failed(key); throw e; } // nettfeil
     let series = null, ttl = 30 * 60e3;
     if (r.ok) {
-      series = kind === 'wind' ? parseWind(await r.json()) : parseOcean(await r.json());
+      try { series = kind === 'wind' ? parseWind(await r.json()) : parseOcean(await r.json()); }
+      catch (e) { failed(key); throw e; } // avbrutt eller ugyldig svar
       const exp = Date.parse(r.headers.get('Expires') || '');
       if (exp > Date.now()) ttl = Math.max(10 * 60e3, exp - Date.now());
     } else if (r.status === 422 || r.status === 400 || r.status === 404) {
       ttl = 24 * 3600e3; // punktet ligger på land eller utenfor modellen
     } else {
-      cache.set(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true });
+      failed(key);
       throw new Error('MET svarte ' + r.status);
     }
-    cache.set(key, { exp: Date.now() + ttl, series });
+    cache.set(key, { exp: Date.now() + ttl, at: Date.now(), series });
     persist();
     return series;
   }).finally(() => inflight.delete(key));
@@ -108,6 +129,12 @@ export function cached(kind, lat, lng) {
   if (!hit) return undefined;
   if (hit.exp < Date.now()) return hit.failed ? undefined : (ensure(kind, lat, lng).catch(() => {}), hit.series); // gammelt varsel vises mens nytt hentes
   return hit.series;
+}
+
+/** Når varselet for punktet ble hentet (ms), eller null. Brukes til å vise at et varsel er gammelt. */
+export function fetchedAt(kind, lat, lng) {
+  const hit = cache.get(gridKey(kind, lat, lng));
+  return hit && hit.series ? (hit.at || null) : null;
 }
 
 // ---------- Interpolasjon i tid ----------
@@ -135,7 +162,7 @@ export function windAt(series, t) {
   if (!r) return null;
   const [a, b, f] = r;
   return { dir: lerpAngle(a.dir, b.dir, f), ms: a.ms + (b.ms - a.ms) * f,
-    gust: a.gust != null && b.gust != null ? a.gust + (b.gust - a.gust) * f : a.gust, sym: (f < 0.5 ? a : b).sym, temp: a.temp };
+    gust: a.gust != null && b.gust != null ? a.gust + (b.gust - a.gust) * f : a.gust, temp: a.temp, fog: !!(f < 0.5 ? a : b).fog };
 }
 
 /** Strøm og bølger ved tidspunkt t: {to (retning strømmen går mot), kn, wave, waveFrom} */

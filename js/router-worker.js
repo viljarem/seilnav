@@ -424,46 +424,121 @@ function simplify(win, path) {
   return out;
 }
 
-/** Sjekk en manuell rute: hvilke etapper krysser land, grunt vann eller sikkerhetssonen? */
+/** Leser celler i det fine rutenettet fra flisene i `keys` (lastes først). Utenfor dataene: 254 (ukjent). */
+async function reader(M, keys) {
+  const loaded = new Map();
+  await Promise.all([...keys].map(async key => loaded.set(key, await tile(M.level, key))));
+  return (x, y) => {
+    if (x < 0 || y < 0) return 254;
+    const t = loaded.get(`${Math.floor(y / M.tileH)}_${Math.floor(x / M.tileW)}`);
+    return t ? t[(y % M.tileH) * M.tileW + (x % M.tileW)] : 254;
+  };
+}
+const tileKey = (M, x, y) => `${Math.floor(y / M.tileH)}_${Math.floor(x / M.tileW)}`;
+
+/**
+ * Sjekk en rute: hvilke etapper krysser land eller for grunt vann?
+ * clearM: sikkerhetsavstand rundt linja (0 = bare selve linja).
+ * skipM: så langt fra rutens start og slutt ser vi bort fra treff (havn og brygge).
+ */
 async function check(msg) {
   await loadIndex();
   const M = levelMeta('f');
   const minDm = Math.ceil(msg.cfg.minDepth * 10 - 1e-9);
+  const clear = Math.max(0, Math.round((msg.clearM || 0) / M.cellM));
+  const skipM = msg.skipM ?? 60;
+  const disc = [];
+  for (let dy = -clear; dy <= clear; dy++) for (let dx = -clear; dx <= clear; dx++) if (dx * dx + dy * dy <= clear * clear + 0.5) disc.push([dx, dy]);
+  const last = msg.wps.length - 1;
   const legs = [];
-  for (let i = 1; i < msg.wps.length; i++) {
+  for (let i = 1; i <= last; i++) {
     const a = globalCell(M, msg.wps[i - 1]), b = globalCell(M, msg.wps[i]);
     const n = Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) * 2) || 1;
     const cells = [];
     const keys = new Set();
     for (let k = 0; k <= n; k++) {
       const x = Math.floor(a.x + (b.x - a.x) * k / n + 0.5), y = Math.floor(a.y + (b.y - a.y) * k / n + 0.5);
-      const key = `${Math.floor(y / M.tileH)}_${Math.floor(x / M.tileW)}`;
-      cells.push([x, y, key, k]);
-      keys.add(key);
+      cells.push([x, y, k]);
+      for (const dx of [-clear, clear]) for (const dy of [-clear, clear]) keys.add(tileKey(M, Math.max(0, x + dx), Math.max(0, y + dy)));
     }
-    const loaded = new Map();
-    await Promise.all([...keys].map(async key => loaded.set(key, await tile('f', key))));
-    let state = 'ok', at = null, outside = false;
-    for (const [x, y, key, k] of cells) {
-      const t = loaded.get(key);
-      if (!t) { outside = true; continue; }
-      const v = t[(y % M.tileH) * M.tileW + (x % M.tileW)];
-      // ignorer de første/siste 60 m (havn og brygge)
-      const fromEnd = Math.min(k, n - k) / 2 * M.cellM;
-      if (fromEnd < 60) continue;
-      if (v === 255) { state = 'land'; at = toLatLng(M, x, y); break; }
-      if (v < minDm && state === 'ok') { state = 'shallow'; at = toLatLng(M, x, y); }
+    const at = await reader(M, keys);
+    const stepM = Math.hypot((b.x - a.x) * M.cellM, (b.y - a.y) * M.cellM) / n;
+    let state = 'ok', hit = null, outside = false;
+    scan: for (const [x, y, k] of cells) {
+      if (at(x, y) === 254) { outside = true; continue; } // utenfor dybdedataene: kan ikke sjekkes
+      // se bort fra de første/siste meterne av ruten (havn og brygge)
+      if ((i === 1 && k * stepM < skipM) || (i === last && (n - k) * stepM < skipM)) continue;
+      for (const [dx, dy] of disc) {
+        const v = at(x + dx, y + dy);
+        if (v === 255) { state = 'land'; hit = toLatLng(M, x + dx, y + dy); break scan; }
+        if (v < minDm && state === 'ok') { state = 'shallow'; hit = toLatLng(M, x + dx, y + dy); }
+      }
     }
-    legs.push({ state, at, outside });
+    legs.push({ state, at: hit, outside });
   }
   return { ok: true, legs };
+}
+
+/**
+ * Stråler fra en posisjon: hvor langt er det til land eller for grunt vann i hver retning?
+ * rays: [{brg, maxNm, fan, pad, origin}] – fan er vifteåpning (bredde per lengde) for usikker kurs, 0 = ren linje.
+ * pad er fast sikkerhetsbredde i ruter (25 m) på hver side, regnet fra 0,03 nm ut (så det båten ligger inntil, ikke teller).
+ * origin er valgfri: strålen starter da derfra i stedet for fra msg.origin.
+ * Svar per stråle: {nm, kind: 'land'|'shallow', dm, at} eller {nm: null} (fritt), ev. med nodata/inside.
+ */
+async function rays(msg) {
+  await loadIndex();
+  const M = levelMeta('f');
+  const minDm = Math.ceil(msg.minDepth * 10 - 1e-9);
+  const cellNm = M.cellM / 1852, step = cellNm / 2;
+  const keys = new Set();
+  const cover = (o, far) => {
+    const cosLat = Math.cos(o.lat * DEG);
+    const c0 = globalCell(M, { lat: o.lat + far / 60, lng: o.lng - far / (60 * cosLat) });
+    const c1 = globalCell(M, { lat: o.lat - far / 60, lng: o.lng + far / (60 * cosLat) });
+    for (let ty = Math.floor(Math.max(0, c0.y) / M.tileH); ty <= Math.floor(Math.max(0, c1.y) / M.tileH); ty++)
+      for (let tx = Math.floor(Math.max(0, c0.x) / M.tileW); tx <= Math.floor(Math.max(0, c1.x) / M.tileW); tx++) keys.add(`${ty}_${tx}`);
+  };
+  cover(msg.origin, 0.05);
+  for (const r of msg.rays) cover(r.origin || msg.origin, Math.max(0.05, r.maxNm * (1 + (r.fan || 0))) + (3 + (r.pad || 0)) * cellNm);
+  const at = await reader(M, keys);
+  const bad = v => v === 255 || v < minDm;
+  const cellAt = o => { const c = globalCell(M, o); return at(c.x, c.y); };
+  const out = msg.rays.map(r => {
+    const o = r.origin || msg.origin, cosLat = Math.cos(o.lat * DEG), here = cellAt(o);
+    if (here === 254) return { nm: null, nodata: true };
+    const sb = Math.sin(r.brg * DEG), cb = Math.cos(r.brg * DEG);
+    const n = Math.ceil(r.maxNm / step);
+    // Ligger startpunktet på grunt vann ifølge dataene (havn, brygge, unøyaktig GPS), teller vi først fra der det blir dypt nok
+    let started = !bad(here);
+    for (let i = 0; i <= n; i++) {
+      const d = i * step;
+      const lat = o.lat + d * cb / 60, lng = o.lng + d * sb / (60 * cosLat);
+      const fx = (lng - M.lon0) / M.dlon, fy = (M.lat1 - lat) / M.dlat;
+      const w = (r.fan ? Math.round(d * r.fan / cellNm) : 0) + (r.pad && d >= 0.03 ? r.pad : 0);
+      let hit = -1;
+      for (let k = -w; k <= w && hit < 0; k++) {
+        const v = at(Math.floor(fx + k * cb), Math.floor(fy + k * sb));
+        if (v === 254) { if (k === 0) hit = 254; } else if (bad(v)) hit = v;
+      }
+      if (!started) {
+        if (hit < 0) started = true;
+        else if (d > 0.1) return { nm: null, inside: true };
+        continue;
+      }
+      if (hit === 254) return { nm: null, nodata: true, clearNm: d };
+      if (hit >= 0) return { nm: d, kind: hit === 255 ? 'land' : 'shallow', dm: hit === 255 ? null : hit, at: { lat, lng } };
+    }
+    return { nm: null };
+  });
+  return { ok: true, rays: out, inside: bad(cellAt(msg.origin)) };
 }
 
 self.onmessage = async e => {
   const msg = e.data;
   try {
     const t = performance.now();
-    const res = msg.type === 'route' ? await route(msg) : msg.type === 'check' ? await check(msg) : { ok: true };
+    const res = msg.type === 'route' ? await route(msg) : msg.type === 'check' ? await check(msg) : msg.type === 'rays' ? await rays(msg) : { ok: true };
     res.ms = Math.round(performance.now() - t);
     self.postMessage({ id: msg.id, ...res });
   } catch (err) {

@@ -1,0 +1,74 @@
+// Nettlesertest: planlegging av en tur – vind- og lysvarsler, beste avreise, motor og ny rute underveis.
+// Klokka i appen settes til faste tidspunkter, så testen gir samme svar året rundt.
+// Kjøres med:  node tests/e2e/trip.cjs   (lokal server må gå, se helpers.cjs)
+const { open, sailTo, routeReady, tick, view, text, check, done } = require('./helpers.cjs');
+
+const START = { lat: 59.8170, lng: 5.5345 }, DEST = { lat: 59.86, lng: 5.54 };
+const VIEW = { lat: DEST.lat, lng: DEST.lng, zoom: 13 };
+
+(async () => {
+  // ---------- Sommerdag med mye vind nå og mindre senere ----------
+  console.log('Sommerdag, kuling som løyer');
+  let app = await open({ time: '2026-06-15T10:00:00+02:00', view: VIEW, wind: (la, ln, h) => ({ dir: 200, ms: h < 6 ? 13 : 6, gust: h < 6 ? 19 : 9 }), ocean: { to: 0, ms: 0.1, wave: 0.6 } });
+  let { page } = app;
+  await app.gps(START.lat, START.lng, { kn: 0 }); await tick(app, 600);
+  await sailTo(app);
+  let sum = await text(page, '#rt-summary'), cond = await text(page, '#rt-cond');
+  check('ruten har distanse, tid og ankomst', /nm\s*Distanse.*Tid.*Ankomst/.test(sum), sum.slice(0, 90));
+  check('varsler om vind over komfortgrensen', /Mye vind: opptil 13 m\/s \(liten kuling\).*over grensen din på 10,0 m\/s/.test(cond), cond.slice(0, 160));
+  check('viser vind, kast og bølger langs ruten', /Vind 13 m\/s, kast opptil 19 · bølger opptil 0,6 m/.test(cond), cond);
+  check('viser soloppgang og solnedgang', /Sol opp 04:1\d, ned 23:0\d/.test(cond), cond.slice(-40));
+  check('ingen mørkevarsel midt på dagen', !/mørke/.test(cond));
+  await page.click('#rt-best');
+  for (let i = 0; i < 40; i++) { await tick(app, 300); if (await page.evaluate(() => document.querySelectorAll('#rt-bestlist button').length > 0)) break; }
+  let rows = await page.$$eval('#rt-bestlist button', bs => bs.map(b => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), best: b.classList.contains('best'), sel: b.getAttribute('aria-pressed') === 'true' })));
+  check('«Nå» er merket med mye vind og er valgt', rows[0] && /^Nå/.test(rows[0].t) && /mye vind/.test(rows[0].t) && rows[0].sel, rows[0] && rows[0].t);
+  const best = rows.find(r => r.best);
+  check('beste avreise er etter at vinden har løyet', best && /^(16|17|18):00/.test(best.t) && !/mye vind/.test(best.t), best && best.t);
+  await page.locator('#rt-bestlist button.best').scrollIntoViewIfNeeded();
+  await page.click('#rt-bestlist button.best');
+  await routeReady(app);
+  check('valgt tidspunkt blir avreisetid', /^2026-06-15T1[678]:00$/.test(await page.inputValue('#rt-dep')), await page.inputValue('#rt-dep'));
+  cond = await text(page, '#rt-cond');
+  check('vindvarselet er borte for den nye avreisen', !/Mye vind/.test(cond) && /Vind 6 m\/s/.test(cond), cond.slice(0, 120));
+
+  // ---------- Motor ----------
+  await page.evaluate(() => document.querySelector('#sheet-route .sheet-body').scrollTo(0, 0));
+  await page.click('#rt-mode [data-v=motor]');
+  await routeReady(app);
+  sum = await text(page, '#rt-summary');
+  check('motor: tid etter motorfart og strøm', /Motor med strøm fra varselet/.test(sum), sum.slice(0, 120));
+  await done(app, true);
+
+  // ---------- Vinterkveld med tåke ----------
+  console.log('Desemberkveld med tåke');
+  app = await open({ time: '2026-12-15T16:40:00+01:00', view: VIEW, wind: { dir: 200, ms: 6, gust: 9, fog: true } });
+  ({ page } = app);
+  await app.gps(START.lat, START.lng, { kn: 0 }); await tick(app, 600);
+  await sailTo(app);
+  cond = await text(page, '#rt-cond');
+  check('varsler om ankomst i mørket', /Ankomst kl\. \d\d:\d\d er i mørket \(mørkt fra ca\. kl\. 16:[23]\d\)/.test(cond), cond.slice(0, 120));
+  check('varsler om tåke', /Det er varslet tåke underveis/.test(cond));
+  await page.click('#rt-best');
+  for (let i = 0; i < 40; i++) { await tick(app, 300); if (await page.evaluate(() => document.querySelectorAll('#rt-bestlist button').length > 0)) break; }
+  rows = await page.$$eval('#rt-bestlist button', bs => bs.map(b => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), best: b.classList.contains('best') })));
+  const b2 = rows.find(r => r.best);
+  check('beste avreise er i dagslys neste dag', b2 && /(09|1[0-3]):00/.test(b2.t) && !/mørkt/.test(b2.t) && /mørkt/.test(rows[0].t), `${rows[0].t} → ${b2 && b2.t}`);
+
+  // ---------- Ny rute herfra ----------
+  console.log('Ny rute underveis');
+  await page.evaluate(() => document.querySelector('#sheet-route .sheet-body').scrollTo(0, 0));
+  await page.click('#rt-nav'); await tick(app, 500);
+  const off = { lat: 59.8300, lng: 5.5480 }; // et godt stykke fra ruten
+  for (let i = 0; i < 5; i++) { await app.gps(off.lat + i * 2e-5, off.lng, { kn: 5, cog: 0 }); await tick(app); }
+  let v = await view(page);
+  check('sier fra når båten er langt fra rutelinjen', /fra rutelinjen|Grunt eller land mellom/.test(v.note), v.note);
+  await page.click('#as-quick [data-act=reroute]');
+  let ok = false;
+  for (let i = 0; i < 240 && !ok; i++) { await tick(app, 250); ok = /Ny rute klar/.test((await view(page)).toast); }
+  check('«Ny rute herfra» gir ny rute uten å stoppe navigasjonen', ok && /^(Styr|Slå|Jibb)/.test((await view(page)).main), (await view(page)).main);
+  for (let i = 0; i < 4; i++) { await app.gps(off.lat + 1e-4, off.lng, { kn: 5, cog: 0 }); await tick(app); }
+  v = await view(page);
+  check('etter ny rute er båten på rutelinjen igjen', !/fra rutelinjen/.test(v.note) && /m [BS]$/.test(v.cells['Kursavvik'] || ''), `${v.note} · avvik ${v.cells['Kursavvik']}`);
+  await done(app);
+})();

@@ -61,6 +61,36 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - Dybdedataene er delt i fliser som lastes ved behov, så appen ikke henter mer enn den trenger.
 - Lange turer (over ca. 90 km i utstrekning) regnes på et grovere rutenett (ca. 100 m) i midtdelen og fint rutenett nær start og mål. Trange sund unngås da på midtdelen.
 
+## Trinn 7: bygget for bruk om bord
+
+**Tryggere råd under seiling**
+- Seilassistenten ser mot land: en baug varer til laylinen *eller* til det blir for grunt, og rådet sier «Slå om ca. 4 min (grunt forut)».
+- Den ser også ett slag fram. Blir det for trangt til å slå ut igjen der baugen ender, ber den deg slå tidligere («trangt forut»). Er det for trangt til å krysse i det hele tatt, sier den det rett ut og foreslår motor.
+- «Slå nå» kommer når det er tid for å slå, ikke halvannet minutt før. Ligger båten stille, foreslår appen baugen med fritt vann foran.
+- Den ber deg ikke slå inn mot land. Ligger det en holme eller odde i veien for baugen mot punktet, ber den deg slå tidligere, mens neste baug går klar («land i veien senere») – eller fortsette forbi til det er fritt. «Slå nå – da kan du seile rett mot punktet» kommer først når linjen dit er sjekket hele veien.
+- Nær målet, når siste stykket er grunt eller går inn mot land i dybdedataene (brygger og havner gjør ofte det), gir den ikke flere kursråd: «Nær målet – seil etter sjøkartet», med avstand og peiling.
+- Rød varsellinje «Grunt forut om ca. 3 min» når kursen du holder går mot land eller for grunt vann, og «Grunt her» når båten ligger på for grunt vann i dataene – også uten rute. Kan slås av under Kart.
+- I ruteoversikten merkes etapper der det er for trangt til å krysse, også når det bare gjelder starten eller slutten av etappen («trangt til slutt»).
+- Stemmer ikke vinden med varselet? Juster den med ett trykk under «Hvorfor?» (±10° og ±1 m/s). Egen vind gjelder i tre timer.
+- «Ny rute herfra» når du er kommet ut av kurs eller vinden har dreid. Navigasjonen fortsetter mens ruten regnes ut.
+
+**Tåler virkeligheten**
+- GPS-vakt: stopper posisjonene å komme, sier appen fra, gråner båtmerket og starter posisjonstjenesten på nytt – i stedet for å vise en posisjon som har frosset.
+- Skjermen holdes på under navigasjon og tas tilbake når appen hentes fram igjen.
+- Uten nett: sjøkart du har sett på vises fra lager, og «Lagre sjøkart langs ruten» henter kartene for turen på forhånd. Dybdedataene lagres også, så ruteberegning og grunnevarsel virker uten dekning. Siste varsel brukes i opptil 36 timer og merkes som gammelt.
+- MOB-knapp: merker posisjonen med ett trykk og viser kurs og avstand tilbake. Knappen ligger alltid fri, også når varsel og råd fyller skjermen.
+- Sikkerhetskopi til fil (ruter, spor og innstillinger) under Innstillinger. Ingenting lagres hos andre.
+
+**Bedre planlegging**
+- Turen sjekkes mot komfortgrensene dine: vind, kast, bølger og tåke underveis, og om du kommer fram i mørket.
+- «Når er det best å dra?» regner turen gjennom for hver time det neste halvannet døgnet.
+- Sol opp og ned for stedet, regnet ut i appen.
+
+**Kjente begrensninger**
+- Dybdedataene har 25 m ruter og er ikke et sjøkart. Varslene er et hjelpemiddel; bruk alltid sjøkartet og egne øyne.
+- Fartsevnen (polardiagrammet) er anslått, ikke målt for båten.
+- iOS stopper posisjon og skjerm når appen ligger i bakgrunnen eller telefonen låses. Appen må være framme under seiling.
+
 ## Ta i bruk på iPhone/iPad
 
 1. Slå på GitHub Pages: repoets **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**.
@@ -80,12 +110,28 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 
 ## Plan videre
 
-- **Senere:** flere områder for beste rute, offline-kart, AIS (BarentsWatch), instrumentdata via NMEA, ankervakt og loggbok
+- **Senere:** stedsnavnsøk, ankervakt, loggbok og GPX-eksport, AIS (BarentsWatch), instrumentdata via NMEA, målt polardiagram, flere områder med dybdedata
 
 ## Utvikling
 
 Rene HTML-, CSS- og JavaScript-moduler, uten byggesteg. Leaflet ligger i `vendor/`. Kjør lokalt slik:
 
 ```sh
-python3 -m http.server 8000
+npm start            # python3 -m http.server 8765  →  http://localhost:8765/
 ```
+
+### Tester
+
+```sh
+npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning mot dybdedata (Node 20+)
+node tests/e2e/basics.cjs      # nettleser: tegne rute, lagre og åpne, snu, trygg rute, vær og tidevann, kartlag, innstillinger
+node tests/e2e/robust.cjs      # nettleser: GPS-bortfall, MET uten svar, MOB, egen vind, sikkerhetskopi
+node tests/e2e/trip.cjs        # nettleser: vind- og mørkevarsler, beste avreise, motor, ny rute underveis
+node tests/e2e/beat.cjs        # nettleser: en hel seilas på kryss der «båten» følger rådene (5–7 min)
+node tests/e2e/approach.cjs    # nettleser: kryss inn i en trang vik mot et mål ved land (2 min)
+node tests/e2e/islet.cjs       # nettleser: kryss der en holme ligger i veien for neste baug (2 min)
+node tests/e2e/offline.cjs     # nettleser: appen, sjøkartet og dybdedataene uten nett (henter ekte kartblad)
+```
+
+Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går.
+Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.

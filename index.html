@@ -51,7 +51,33 @@
   </button>
 </nav>
 
-<div id="assist" hidden></div>
+<!-- Nederst i kartet: varsel om grunt forut, MOB og seilassistenten (stables uten å dekke hverandre) -->
+<div id="dock">
+  <div id="alert" role="alert" hidden></div>
+  <div id="mobbar" role="alert" hidden>
+    <div class="mob-main"><b>MOB</b><span class="mob-where" id="mob-where"></span></div>
+    <div class="mob-sub"><span id="mob-info"></span><button type="button" id="mob-clear">Avslutt MOB</button></div>
+  </div>
+  <!-- Knappene her byttes aldri ut mens appen kjører (bare teksten oppdateres), så et trykk aldri bommer -->
+  <div id="assist" hidden>
+    <button type="button" id="assist-toggle" class="assist-main" aria-expanded="false">
+      <span class="assist-head"><b id="as-main"></b><span class="tag" id="as-tag"></span></span>
+      <span class="assist-sub" id="as-sub"></span>
+      <span class="assist-note" id="as-note" hidden></span>
+      <span class="assist-why" id="as-why"></span>
+    </button>
+    <div class="assist-actions" id="as-quick" hidden><button type="button" data-act="reroute">Ny rute herfra</button></div>
+    <div id="as-more" hidden>
+      <ul class="assist-explain" id="as-explain"></ul>
+      <div class="windfix">
+        <span id="as-wflabel"></span>
+        <div class="wf-row"><button type="button" data-wf="dir" data-d="-10" aria-label="Vinden kommer 10 grader lenger mot venstre">−10°</button><b id="as-wfdir"></b><button type="button" data-wf="dir" data-d="10" aria-label="Vinden kommer 10 grader lenger mot høyre">+10°</button></div>
+        <div class="wf-row"><button type="button" data-wf="ms" data-d="-1" aria-label="1 meter per sekund mindre vind">−1</button><b id="as-wfms"></b><button type="button" data-wf="ms" data-d="1" aria-label="1 meter per sekund mer vind">+1</button></div>
+      </div>
+      <div class="assist-actions"><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
+    </div>
+  </div>
+</div>
 <div id="addchip" hidden><span id="addchip-text"></span><button type="button" id="addchip-undo">Angre</button><button type="button" id="addchip-done" class="primary">Ferdig</button></div>
 
 <!-- Vær -->
@@ -71,7 +97,7 @@
       <label class="field"><span>Fra retning (°)</span><input id="obs-dir" type="number" inputmode="numeric" min="0" max="359" step="5" placeholder="F.eks. 225"></label>
       <label class="field"><span>Styrke (m/s)</span><input id="obs-ms" type="number" inputmode="decimal" min="0" max="40" step="0.5" placeholder="F.eks. 7"></label>
     </div>
-    <p class="hint">Sann vind, rettvisende retning. Seilassistenten bruker dette i stedet for varselet de neste to timene. Instrumentdata fra båten kan kobles på senere.</p>
+    <p class="hint" id="obs-note"></p>
     <p class="hint">Varsel: Meteorologisk institutt (MET Norge), CC BY 4.0. Tidevann: Kartverket, CC BY 4.0.</p>
   </div>
 </section>
@@ -101,9 +127,15 @@
         <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
       </div>
       <p class="hint" id="br-status" role="status"></p>
+      <div id="rt-cond"></div>
       <div id="rt-depth"></div>
-      <label class="field dep"><span>Avreise (tom = nå)</span><input id="rt-dep" type="datetime-local"></label>
+      <div class="deprow">
+        <label class="field dep"><span>Avreise (tom = nå)</span><input id="rt-dep" type="datetime-local"></label>
+        <button id="rt-best" type="button" hidden>Når er det best å dra?</button>
+      </div>
+      <div id="rt-bestlist"></div>
       <div class="actions">
+        <button id="rt-reroute" type="button" hidden>Ny rute herfra</button>
         <button id="rt-add" type="button" aria-pressed="false">Rediger punkter</button>
         <button id="br-run" type="button">Finn trygg rute</button>
         <button id="rt-reverse" type="button">Snu</button>
@@ -117,6 +149,8 @@
         <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
         <label class="field"><span>Snittfart uten værdata (kn)</span><input id="rt-speed" type="number" inputmode="decimal" min="0.5" max="20" step="0.1"></label>
         <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit.</p>
+        <div class="actions"><button id="rt-offline" type="button" hidden>Lagre sjøkart langs ruten</button></div>
+        <p class="hint" id="rt-offline-status">Kart du har sett på, vises også uten nett. Med knappen lagres hele ruten på forhånd.</p>
       </details>
     </div>
     <h3>Mine ruter</h3>
@@ -138,6 +172,7 @@
     <label class="check"><input type="checkbox" id="ov-osm-seamarks"> OpenSeaMap-symboler oppå kartet</label>
     <label class="check"><input type="checkbox" id="set-seamarks"> Trykkbare sjømerker og fyr</label>
     <label class="check"><input type="checkbox" id="set-tacks"> Vis slag på kryss-etapper (stiplet blå sikksakk)</label>
+    <label class="check"><input type="checkbox" id="set-shoal"> Varsle når kursen går mot land eller grunt vann</label>
     <p class="hint" id="seamark-status">Zoom inn for å hente sjømerker.</p>
     <div class="actions">
       <button id="go-home" type="button">Gå til hjemmehavn</button>
@@ -187,10 +222,14 @@
       <label><input type="radio" name="theme" value="night"> Nattlys (rødt)</label>
     </fieldset>
     <label class="check"><input type="checkbox" id="st-hit"> Vis ringer rundt trykkbare sjømerker</label>
-    <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på mens appen er åpen</label>
+    <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på hele tiden (ellers bare under navigasjon)</label>
     <h3>Hjemmehavn</h3>
     <p class="hint" id="st-home"></p>
     <div class="actions"><button id="st-sethome" type="button">Bruk kartsenteret som hjemmehavn</button></div>
+    <h3>Sikkerhetskopi</h3>
+    <p class="hint">Ruter, spor og innstillinger ligger bare på denne enheten – ingenting sendes til noen. Lagre en kopi som fil, så kan du hente dem inn igjen på ny telefon eller nettbrett.</p>
+    <div class="actions"><button id="bk-export" type="button">Lagre kopi</button><button id="bk-import" type="button">Hent kopi</button></div>
+    <input id="bk-file" type="file" accept="application/json,.json" hidden>
     <h3>Om</h3>
     <p class="hint">Versjon <span id="app-version"></span>.</p>
     <p class="hint">Seilnav er et hjelpemiddel, ikke et sertifisert navigasjonssystem. Bruk det sammen med offisielle sjøkart og godt sjømannskap. Kurser er rettvisende (°R). Sjøkart © Kartverket. Sjømerkedata © OpenStreetMap-bidragsytere (OpenSeaMap).</p>

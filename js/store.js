@@ -32,7 +32,9 @@ export const DEFAULT_SETTINGS = {
   wxWind: true,         // vindpiler i kartet
   wxCur: false,         // strømpiler i kartet
   showTacks: true,      // vis slag som stiplet sikksakk på etapper som må krysses
-  obsWind: { on: false, dir: '', ms: '' }, // egen observert vind til seilassistenten
+  shoalWarn: true,      // varsle når kursen går mot land eller for grunt vann
+  wake: false,          // hold skjermen på hele tiden (ellers bare under navigasjon)
+  obsWind: { on: false, dir: '', ms: '', at: 0 }, // egen observert vind (gjelder i tre timer fra «at»)
   home: { lat: 59.8170, lng: 5.5300, zoom: 13, name: 'Rommetveit båtlag, Stord' },
 };
 

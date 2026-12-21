@@ -1,0 +1,10 @@
+{
+  "name": "seilnav",
+  "private": true,
+  "type": "module",
+  "description": "Kartplotter for seiling i nettleseren. Ingen byggesteg – filene serveres som de er.",
+  "scripts": {
+    "test": "node --test tests/unit.test.mjs",
+    "start": "python3 -m http.server 8765"
+  }
+}
