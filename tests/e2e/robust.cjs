@@ -29,7 +29,7 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
 
   // ---------- Varselet beholdes når MET ikke svarer ----------
   console.log('MET uten svar');
-  const windKey = c => Object.keys(c).find(k => /^(Vind|Egen vind)/.test(k));
+  const windKey = c => Object.keys(c).find(k => /^(Vind|Egen vind|Rettet vind)/.test(k));
   check('vind fra varselet vises', /010°/.test(v.cells[windKey(v.cells)] || ''), JSON.stringify(v.cells));
   app.state.met = 'down';
   await page.clock.fastForward(4 * 3600e3);
@@ -102,12 +102,14 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
   check('MOB-knappen dekkes ikke av panelene nederst', mobFree.hit && mobFree.dockTop >= mobFree.mobBottom, JSON.stringify(mobFree));
   await page.click('#assist [data-wf=dir][data-d="10"]'); await tick(app, 500);
   v = await view(page);
-  check('+10° gir egen vind 020°', /020°/.test(v.cells[windKey(v.cells)] || '') && /^Egen vind/.test(windKey(v.cells)), JSON.stringify(v.cells));
-  check('panelet sier hvor lenge egen vind gjelder', /Egen vind – gjelder til kl\./.test(await text(page, '#assist')));
+  check('+10° retter retningen til 020°, og styrken følger varselet', /^020° ?7 m\/s/.test(v.cells[windKey(v.cells)] || '') && /^Rettet vind/.test(windKey(v.cells)), JSON.stringify(v.cells));
+  check('panelet sier hva som er rettet', /Retningen er rettet her\. Styrken følger varselet\./.test(await text(page, '#assist')));
   await page.click('#assist [data-act=forecast]'); await tick(app, 500);
   v = await view(page);
   check('«Bruk varselet igjen» går tilbake', /010°/.test(v.cells[windKey(v.cells)] || '') && /^Vind/.test(windKey(v.cells)), JSON.stringify(v.cells));
   await page.click('#assist [data-wf=ms][data-d="1"]'); await tick(app, 300);
+  v = await view(page);
+  check('+1 m/s gir egen vind, og panelet sier hvor lenge den gjelder', /^Egen vind/.test(windKey(v.cells)) && /8 m\/s/.test(v.cells[windKey(v.cells)]) && /Egen vind – gjelder til kl\./.test(await text(page, '#assist')), JSON.stringify(v.cells));
   await page.clock.fastForward(3 * 3600e3 + 5000); await tick(app, 1500);
   await app.gps(mid.lat, mid.lng, { kn: 5, cog: 10 }); await tick(app);
   v = await view(page);

@@ -718,7 +718,7 @@ function renderRoute() {
     : '';
 
   const bad = legChecks.filter(c => c && c.state !== 'ok').length;
-  $('rt-depth').innerHTML = !has ? '' : bad
+  $('rt-depth').innerHTML = !has || trip.busy ? '' : bad // (mens den trygge ruten beregnes, er ruten bare en rett strek)
     ? `<div class="depth-warn"><b>${bad} etappe${bad > 1 ? 'r' : ''} krysser ${legChecks.some(c => c && c.state === 'land') ? 'land eller ' : ''}vann grunnere enn ${fmtM(minDepth())}.</b> Røde ringer i kartet viser hvor.${route.auto ? '' : ' Trykk «Finn trygg rute», eller flytt punktene.'}</div>`
     : (legChecks.length === route.wps.length - 1 && legChecks.some(c => c.outside) ? `<p class="hint">Deler av ruten ligger utenfor området med dybdedata (${COVERAGE.name}) og er ikke dybdesjekket.</p>` : '');
 
@@ -2373,7 +2373,7 @@ async function refreshSeamarks() {
     }
     status.textContent = `${drawn.size} sjømerker og fyr hentet. Trykk på et merke i kartet for forklaring.`;
   } catch {
-    status.textContent = 'Klarte ikke å hente sjømerker nå. Prøver igjen når du flytter kartet.';
+    status.textContent = 'Klarte ikke å hente sjømerker nå. Prøver igjen om litt, når du flytter kartet.';
   }
 }
 

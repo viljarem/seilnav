@@ -11,6 +11,9 @@ const CELL = 0.1; // grader – rutenett for hva som allerede er hentet
 const loadedCells = new Set();
 const pendingCells = new Set();
 const marks = new Map(); // id -> {id, lat, lng, tags}
+// Svarer ikke tjenesten, spørres den ikke igjen for hver gang kartet flytter seg (det gjør det hele tiden når det følger
+// båten), men etter 30 s, så 1 min, 2 min og til slutt hvert femte minutt.
+let fails = 0, retryAt = 0;
 
 const cellKey = (i, j) => i + ':' + j;
 
@@ -24,6 +27,7 @@ export async function fetchSeamarks(bounds) {
     if (!loadedCells.has(k) && !pendingCells.has(k)) missing.push([i, j]);
   }
   if (!missing.length || missing.length > 16) return [];
+  if (Date.now() < retryAt) throw new Error('venter med å spørre igjen');
   const mi = missing.map(c => c[0]), mj = missing.map(c => c[1]);
   const bb = [Math.min(...mi) * CELL, Math.min(...mj) * CELL, (Math.max(...mi) + 1) * CELL, (Math.max(...mj) + 1) * CELL]
     .map(v => v.toFixed(4)).join(',');
@@ -40,7 +44,8 @@ export async function fetchSeamarks(bounds) {
         break;
       } catch (err) { lastErr = err; }
     }
-    if (!data) throw lastErr;
+    if (!data) { retryAt = Date.now() + Math.min(300, 30 * 2 ** fails++) * 1000; throw lastErr; }
+    fails = 0; retryAt = 0;
     const fresh = [];
     for (const el of data.elements || []) {
       if (el.type !== 'node' || marks.has(el.id)) continue;

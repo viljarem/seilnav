@@ -672,3 +672,30 @@ test('sw.js: alle filer appen laster, står i listen over det som lagres på enh
   assert.ok(seen.has('js/router-worker.js') && seen.has('js/polar.js'), 'fant ikke modulene');
   assert.deepEqual([...need].filter(f => !shell.includes(f)), [], 'filer som mangler i SHELL i sw.js');
 });
+
+// ---------- Sjømerker ----------
+test('sjømerker: svarer ikke tjenesten, spørres den ikke igjen for hver kartflytting', async () => {
+  const { fetchSeamarks, describe } = await import('../js/seamarks.js');
+  const at = (lat, lng) => ({ getSouth: () => lat, getNorth: () => lat + 0.02, getWest: () => lng, getEast: () => lng + 0.02 });
+  const realFetch = globalThis.fetch, realNow = Date.now;
+  let now = realNow(), calls = 0, up = false;
+  Date.now = () => now;
+  globalThis.fetch = async () => { calls++; if (!up) throw new TypeError('ingen nett'); return { ok: true, json: async () => ({ elements: [{ type: 'node', id: calls, lat: 59.81, lon: 5.51, tags: { 'seamark:type': 'buoy_lateral', 'seamark:buoy_lateral:category': 'port', 'seamark:buoy_lateral:colour': 'red', 'seamark:name': 'Test' } }] }) }; };
+  try {
+    await assert.rejects(fetchSeamarks(at(59.81, 5.51)));
+    const first = calls;
+    for (let i = 0; i < 20; i++) await assert.rejects(fetchSeamarks(at(59.81, 5.51 + i * 0.001)));
+    assert.equal(calls, first, 'ingen nye forsøk like etter');
+    now += 31000; await assert.rejects(fetchSeamarks(at(59.81, 5.51)));
+    assert.equal(calls, 2 * first, 'nytt forsøk etter 30 s');
+    now += 31000; await assert.rejects(fetchSeamarks(at(59.81, 5.51)));
+    assert.equal(calls, 2 * first, 'og så går det lengre tid');
+    now += 30000; up = true;
+    const got = await fetchSeamarks(at(59.81, 5.51));
+    assert.equal(got.length, 1); assert.match(JSON.stringify(describe(got[0], null)), /babord/i);
+    assert.deepEqual(await fetchSeamarks(at(59.81, 5.51)), [], 'det som er hentet, hentes ikke igjen');
+    // Svarer tjenesten igjen, begynner ventetiden forfra
+    up = false; const n = calls; await assert.rejects(fetchSeamarks(at(60.21, 5.51))); now += 31000; await assert.rejects(fetchSeamarks(at(60.21, 5.51)));
+    assert.equal(calls, n + 2 * first);
+  } finally { globalThis.fetch = realFetch; Date.now = realNow; }
+});
