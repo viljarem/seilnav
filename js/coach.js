@@ -147,6 +147,7 @@ export const turnSide = (turn, side, w) => (turn === 'slå' || hardGybe(w) ? opp
  *  watch   hvordan båten faktisk seiler (se watchSailing i app.js):
  *          twa: vinkelen til vinden, holdt stø · slow: {sog, want, long} når farten er mye lavere enn ventet
  *          shift: {dir, low} når båten ligger jevnt lavere (low) eller høyere enn rådet, og vinden da kommer fra dir
+ *          wide: så mange grader fra vinden båten seiler på begge baugene, når det er mer enn den bør
  * Gir null når det ikke er noe å si (motor, uten vind, nær målet, for trangt), ellers
  *  { kind: 'nå'|'klar'|'vind'|'fart'|'trim', title, steps: […]|null, text, reef (se reefAdvice), fig: {twa, side, turn}, learn: delen i seilskolen }
  */
@@ -172,6 +173,8 @@ export function coach(a, hl, watch = {}) {
         : `Du kommer nærmere vinden enn jeg regnet med. Da kommer den trolig fra ca. ${dir}, ikke ${was}.` };
   }
   const reef = w ? reefAdvice(w.ms, w.gust, twa) : null, learn = reef ? 'reve' : 'trim';
+  if (watch.wide) return { kind: 'lavt', steps: null, reef, learn: 'trim', fig,
+    text: `Du ligger ca. ${watch.wide}° fra vinden på begge baugene, og kan gå høyere. Stram skjøtene mer, og styr mot ${SIDE[t.side]} til genoaen så vidt blafrer.` };
   if (watch.slow) return { kind: 'fart', steps: null, reef, learn: 'trim', fig,
     text: `${fmtKn(watch.slow.sog)} kn – jeg ventet ca. ${fmtKn(watch.slow.want)}. Slakk skjøtene til seilene blafrer, og stram til det så vidt slutter.${watch.slow.long ? ' Hjelper det ikke, er det nok mindre vind her enn varslet.' : ''}` };
   return { kind: 'trim', steps: null, text: trimText(twa, t.side), reef, learn, fig };

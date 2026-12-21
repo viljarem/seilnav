@@ -9,6 +9,7 @@ import { split, boardPlan, beatPlan, exitNeed, layNeed } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
 import { renderSchool, PART_IDS } from '../js/school.js';
+import { guessWind, lowness } from '../js/windguess.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ventet ${b} ± ${tol}, fikk ${a}`);
 const S = { perf: 0.9, motorBelow: 3, motorSpeed: 6, sailSpeed: 5.5 };
@@ -185,6 +186,37 @@ test('vikeplikt i forklaringen: babord halse viker for styrbord', () => {
   assert.match(rightOfWay('port'), /viker for seilbåter som har den inn fra styrbord/);
   assert.match(rightOfWay('stb'), /skal vike for deg/);
   assert.match(rightOfWay(null), /med motor i gang er du motorbåt/);
+});
+
+// ---------- Vinden slik båten seiler ----------
+test('vinden ut fra kursene på bidevind: feil i varselet, eller lav seiling?', () => {
+  const at = (side, dir, exact, min = 0, lat = 59.8) => ({ side, dir, exact, t: min * 60e3, lat, lng: 5.5 });
+  near(lowness('port', 0, 20), 20, 0.01); near(lowness('stb', 0, 20), -20, 0.01); near(lowness('stb', 10, 350), 20, 0.01);
+  // Bare én baug: den ligger 20° lavt. Det kan være vinden, eller trimmen
+  let g = guessWind(0, at('port', 20, true));
+  assert.deepEqual([g.dir, g.low, g.sure], [20, true, false]);
+  // Den andre baugen kunne holde kursen i rådet: da er det vinden
+  g = guessWind(0, at('port', 20, true, 10), at('stb', 0, false, 2));
+  assert.deepEqual([g.dir, g.low, g.sure], [20, true, true]);
+  g = guessWind(0, at('stb', 0, false, 10), at('port', 20, true, 2));
+  assert.deepEqual([g.dir, g.low, g.sure], [20, false, true]);
+  // Lavt på begge: vinden er som varslet, men båten seiles for lavt
+  g = guessWind(0, at('port', 12, true, 10), at('stb', 348, true, 2));
+  near(angleDiff(0, g.dir), 0, 0.01); near(g.wide, 12, 0.01);
+  // Høyere enn båten kan med vinden det regnes med: da er det vinden, også med bare én baug
+  g = guessWind(350, at('stb', 5, true));
+  assert.deepEqual([g.dir, g.low, g.sure], [5, false, true]);
+  // En baug fra i sted, eller fra et annet sund, teller ikke
+  assert.equal(guessWind(0, at('port', 20, true, 60), at('stb', 0, false, 2)).sure, false);
+  assert.equal(guessWind(0, at('port', 20, true, 10), at('stb', 0, false, 2, 59.9)).sure, false);
+  assert.equal(guessWind(0, at('port', 2, false)).dir, null);
+});
+
+test('lav seiling på begge baugene: rådet er å stramme og styre høyere, ikke å endre vinden', () => {
+  const a = analyze(A, NORTH, { dir: 0, ms: 6 }, null, S); a.keptTack = true;
+  const c = coach(a, headline(a), { twa: 45, wide: 60 });
+  assert.deepEqual([c.kind, c.learn, c.shift], ['lavt', 'trim', undefined]);
+  assert.match(c.text, /ca\. 60° fra vinden på begge baugene.*til genoaen så vidt blafrer/);
 });
 
 // ---------- Øvelsen «Styr og trim» ----------

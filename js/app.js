@@ -8,6 +8,7 @@ import { tides, levelNow } from './tide.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnWord, hardGybe, NOW_LAND_S } from './sailing.js';
 import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
+import { guessWind, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
 import { sunTimes, lightAt } from './sun.js';
 import { TWA as POLAR_TWA } from './polar.js';
@@ -554,11 +555,17 @@ function sailCfg() {
 /** Avreisetid for planen (ms): valgt tidspunkt, men aldri i fortiden. */
 const departTime = () => Math.max(Date.now(), route.departure ? new Date(route.departure).getTime() : 0);
 
-/** Egen (observert) vind gjelder i tre timer etter at den ble lagt inn. */
-const OBS_MS = 3 * 3600e3;
+/**
+ * Egen (observert) vind gjelder i tre timer etter at den ble lagt inn: { on, dir, ms, at }.
+ * dirOnly: bare retningen er egen – rettet etter hvordan båten seiler ('boat', se watchSailing) eller for hånd ('hand').
+ * Styrke og kast følger da varselet.
+ * Den gjelder da rundt stedet (lat, lng) der den ble rettet: i neste sund kan vinden være en annen.
+ */
+const OBS_MS = 3 * 3600e3, OBS_NM = 3;
 const obsActive = () => { const o = settings.obsWind; return !!(o && o.on && Date.now() - (o.at || 0) < OBS_MS); };
-function setObsWind(dir, ms) {
-  settings.obsWind = { on: true, dir: ((Math.round(dir) % 360) + 360) % 360, ms: Math.max(0, Math.round(ms * 2) / 2), at: Date.now() };
+function setObsWind(dir, ms, dirOnly = null) {
+  settings.obsWind = { on: true, dir: ((Math.round(dir) % 360) + 360) % 360, ms: Math.max(0, Math.round(ms * 2) / 2), at: Date.now(),
+    ...(dirOnly && boat.pos ? { dirOnly, lat: boat.pos.lat, lng: boat.pos.lng } : {}) };
   saveSettings(settings); syncObsInputs(); weatherChanged();
 }
 function clearObsWind() {
@@ -572,12 +579,13 @@ function weatherChanged() { simCache.t = 0; ahead.t = 0; updateNav(); scheduleTa
 function conditions(lat, lng, t) {
   const f = forecastAt(lat, lng);
   let wind = windAt(f.ws, t);
-  const observed = obsActive() && Math.abs(t - Date.now()) < 2 * 3600e3;
-  if (observed) wind = { dir: +settings.obsWind.dir, ms: +settings.obsWind.ms, gust: null };
+  const o = settings.obsWind, observed = obsActive() && Math.abs(t - Date.now()) < 2 * 3600e3 && (!o.dirOnly || distanceNm(o, { lat, lng }) < OBS_NM + 0.2);
+  const forecast = observed && wind ? wind.dir : null; // retningen varselet sier, når egen vind brukes
+  if (observed) wind = o.dirOnly && wind ? { ...wind, dir: +o.dir } : { dir: +o.dir, ms: +o.ms, gust: null };
   const cur = oceanAt(f.os, t);
   // age: hvor gammelt varselet er (ms) – stort tall betyr at appen ikke har fått hentet nytt
   // far: varselet gjelder et annet sted, så mange km unna (0 = stedet selv)
-  return { wind, cur, observed, age: wind && !observed && f.at ? Date.now() - f.at : null, far: wind && !observed ? f.far : 0 };
+  return { wind, cur, observed, forecast, age: wind && !observed && f.at ? Date.now() - f.at : null, far: wind && !observed ? f.far : 0 };
 }
 
 /**
@@ -1153,7 +1161,7 @@ function updateNav() {
       const cond = conditions(fix.lat, fix.lng, now);
       const onCourse = (boat.sog ?? 0) > 1 && boat.cog != null;
       const a = analyze(fix, tgt, cond.wind, cond.cur, sailCfg(), onCourse ? boat.cog : null, assist && assist.idx === nav.idx ? assist.mode : null);
-      a.idx = nav.idx; a.observed = cond.observed; a.age = cond.age; a.far = cond.far;
+      a.idx = nav.idx; a.observed = cond.observed; a.forecast = cond.forecast; a.age = cond.age; a.far = cond.far;
       // Er etappen krysset, er «rett kurs» på samme etappe siste baug inn mot punktet (se headline)
       if (a.mode === 'tack') beat = nav.idx;
       a.lastBoard = a.mode === 'direct' && beat === nav.idx;
@@ -1227,6 +1235,7 @@ function updateNav() {
   renderAlert();
   renderMob();
   followBoat();
+  if (sailing.adopt != null && assist && assist.wind) adoptWind(sailing.adopt);
 }
 let assist = null, simCache = { t: 0, idx: -1, legs: [] };
 let beat = -1; // etappen det sist ble krysset på
@@ -1328,7 +1337,7 @@ function renderInstruments(n) {
   const here = (boat.pos && !boat.lost ? boat.pos : null) || (map && map.getCenter());
   if (here) {
     const c = conditions(here.lat, here.lng, Date.now()), w = c.wind;
-    const key = c.observed ? 'Egen vind' : boat.pos && !boat.lost ? 'Vind' : 'Vind (kart)';
+    const key = c.observed ? (settings.obsWind.dirOnly ? 'Rettet vind' : 'Egen vind') : boat.pos && !boat.lost ? 'Vind' : 'Vind (kart)';
     h += cell(`${key}${w ? ' ' + compass(w.dir) : ''}`, w ? fmtDeg(w.dir) : '–', w ? `${Math.round(w.ms)} m/s` : '', 'wind');
   }
   if (n && !n.waiting) {
@@ -1356,7 +1365,7 @@ let board = { side: null, t: 0 };  // baugen båten seiler på under kryss, og s
 const MIN_BOARD_MS = 20000;        // så lenge varer en baug minst før «Slå nå» ved laylinen (land og grunner gjelder alltid)
 let pocketHold = { idx: -1, side: null, kind: null, end: null, t: 0 }; // sist baugen ble kortet inn fordi neste baug er stengt lenger framme
 let landNow = { idx: -1, side: null, t: 0 };   // sist rådet var «slå nå» for land, grunne eller trangt farvann
-let landHold = { idx: -1, side: null, end: null, t: 0 }; // sist land eller grunne stoppet baugen før laylinen, og hvor
+let landHold = { side: null, end: null, t: 0 }; // sist land eller grunne stoppet baugen før laylinen, og hvor
 let landEnd = { idx: -1, side: null, t: 0 };             // sist land eller grunne (ikke laylinen) var grunnen til at baugen ender
 let holdOn = { idx: -1, side: null, t: 0 };              // sist rådet var «fortsett, neste baug er stengt»
 let nowHold = { side: null, t: 0 };            // sist rådet var «slå nå» fordi det er land eller grunt forut på baugen
@@ -1394,7 +1403,7 @@ function lookAhead() {
     add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05 });
     // Holder båten en litt annen kurs enn den beregnede (mer avdrift, vinden dreier, den som styrer): se også langs den
     const held = a.keptTack ? heldCourse(20000, board.t) : null, off = held ? Math.abs(angleDiff(held.cog, a.cog)) : 0;
-    if (off >= 2 && off < 12) { out.heldCog = held.cog; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05 }); }
+    if (off >= 2 && off < HELD_MAX) { out.heldCog = held.cog; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05 }); }
     add('alt', { brg: out.altCog, maxNm: Math.min(3, out.nextNm + 0.1), fan: 0.05 });
     // Blir det for trangt til å krysse: er veien tilbake til rutelinjen fri? (på skrå framover, og korteste vei)
     if (a.foot) {
@@ -1458,6 +1467,7 @@ function lookAhead() {
     finish();
   }).catch(fail);
 }
+const HELD_MAX = 32;                  // så mange grader fra baugen i rådet kan båten ligge (vinden er ikke alltid som varslet) og fortsatt seile den
 const safeNm = () => Math.max(settings.bufferM, 40) / 1852; // en baug ender en sikkerhetsavstand før det blir for grunt
 const SHORT_NM = 0.06;                // en baug kortere enn dette (ca. 110 m, 40 s) er det ikke verdt å slå for
 const APPROACH_NM = 0.25;             // så nær målet gir vi opp kursråd hvis siste stykket er grunt eller går over land
@@ -1583,7 +1593,7 @@ function applyAhead(a) {
       let nm = !id ? null : r[id].inside ? 0 : r[id].nm == null ? Infinity : Math.max(0, r[id].nm - moved - safe);
       // Seiler båten denne baugen, gjelder også det som ligger forut på kursen den faktisk holder (se lookAhead).
       // Kursen er jevnet ut: med kursen for ett enkelt sekund ville stedet båten skal slå, hoppet med hver bølge.
-      if (nm != null && a.keptTack && r.held && r.held.nm != null && Math.abs(angleDiff(r.heldCog, cog)) < 12)
+      if (nm != null && a.keptTack && r.held && r.held.nm != null && Math.abs(angleDiff(r.heldCog, cog)) < HELD_MAX)
         nm = Math.min(nm, Math.max(0, r.held.nm - moved - safe));
       return nm;
     };
@@ -1646,9 +1656,10 @@ function applyAhead(a) {
     // Det nærmeste stedet som er målt den siste stunden (se holdMs) gjelder: land kommer straks nærmere, men flytter seg ikke unna igjen før etter en stund.
     const plan = s.plan; // til laylinen, eller til kanten av korridoren rundt ruten
     if (!a.pocket && !a.cornered && !a.hold && !swapped && mine > 0) {
-      const dHold = landHold.idx === nav.idx && landHold.side === a.side ? distanceNm(boat.pos, landHold.end) : Infinity;
+      // (Gjelder også når båten passerer et rutepunkt imens: grunnen ligger der den ligger.)
+      const dHold = landHold.side === a.side ? distanceNm(boat.pos, landHold.end) : Infinity;
       const held = isFinite(dHold) && now - landHold.t < holdMs(dHold, a.sog) && Math.abs(angleDiff(bearing(boat.pos, landHold.end), a.cog)) < 30 ? dHold : Infinity;
-      if (mine < plan && mine <= held) { const [lat, lng] = project(boat.pos, a.cog, mine); landHold = { idx: nav.idx, side: a.side, end: { lat, lng }, t: now }; }
+      if (mine < plan && mine <= held) { const [lat, lng] = project(boat.pos, a.cog, mine); landHold = { side: a.side, end: { lat, lng }, t: now }; }
       else if (held < plan && held < mine) mine = held;
     }
     // Ligger land og laylinen på samme sted, ville grunnen til at baugen ender vippet med rutenettet. Derfor litt
@@ -1744,7 +1755,8 @@ function hazardAhead() {
   const nm = hit.nm;
   const mins = nm / boat.sog * 60;
   // Under kryss på anbefalt baug sier assistenten allerede når det er tid for å slå
-  const tacking = nav.active && assist && assist.mode === 'tack' && Math.abs(angleDiff(boat.cog, assist.cog)) < 20;
+  // (også når båten ligger et stykke fra kursen i rådet, så lenge rådet regner med kursen den holder, se lookAhead)
+  const tacking = nav.active && assist && assist.mode === 'tack' && Math.abs(angleDiff(boat.cog, assist.cog)) < (r.heldCog != null && assist.keptTack ? HELD_MAX : 20);
   // … men fortsetter båten inn mot land etter «Slå nå», kommer varselet likevel
   return { nm, mins, at: hit.at, kind: hit.kind, show: !harbour(hit.at) && r.steady && mins <= (tacking ? 0.65 : 3) };
 }
@@ -1819,15 +1831,15 @@ function renderAssist() {
   setText($('as-main'), hl.main); setText($('as-tag'), hl.tag || ''); setText($('as-sub'), hl.sub || '');
   setText($('as-note'), note); setHidden($('as-note'), !note);
   const tip = renderCoach(a, hl);
-  setText($('as-why'), `${assistOpen ? 'Skjul forklaring' : 'Hvorfor?'}${oldForecast ? ` · varsel fra ${oldForecast}` : ''}${a.observed ? ' · egen vind' : ''}`);
+  setText($('as-why'), `${assistOpen ? 'Skjul forklaring' : 'Hvorfor?'}${oldForecast ? ` · varsel fra ${oldForecast}` : ''}${!a.observed ? '' : settings.obsWind.dirOnly === 'boat' ? ' · vinden er rettet' : ' · egen vind'}`);
   $('assist-toggle').setAttribute('aria-expanded', String(assistOpen));
   setHidden($('as-usewind'), !(tip && tip.shift != null)); setHidden($('as-reroute'), !(offer && !assistOpen));
   setHidden($('as-quick'), $('as-usewind').hidden && $('as-reroute').hidden);
   setHidden($('as-more'), !assistOpen);
   if (assistOpen) {
-    setHtml($('as-explain'), explain(a, sailCfg(), { observed: a.observed, keptTack: a.keptTack, oldForecast, windFar: a.far }).map(t => `<li>${esc(t)}</li>`).join('') +
+    setHtml($('as-explain'), explain(a, sailCfg(), { observed: a.observed, forecast: a.forecast, byBoat: settings.obsWind.dirOnly === 'boat', keptTack: a.keptTack, oldForecast, windFar: a.far }).map(t => `<li>${esc(t)}</li>`).join('') +
       `${tip && tip.reef ? `<li>${esc(tip.reef.why)}</li>` : ''}<li>${esc(rightOfWay(a.mode === 'motor' ? null : (a.track || a).side))}</li><li class="hint">Fart er anslått fra polardiagram for Bavaria Cruiser 31 × ${Math.round(settings.perf * 100)} % ytelse. Kursene er rettvisende og over grunn, som «Kurs (COG)». På bidevind er ca. 4° avdrift regnet med.</li>`);
-    setText($('as-wflabel'), a.observed ? `Egen vind – gjelder til kl. ${hm(settings.obsWind.at + OBS_MS)}` : 'Stemmer ikke vinden? Juster den her:');
+    setText($('as-wflabel'), a.observed ? (settings.obsWind.dirOnly ? 'Retningen er rettet her. Styrken følger varselet.' : `Egen vind – gjelder til kl. ${hm(settings.obsWind.at + OBS_MS)}`) : 'Stemmer ikke vinden? Juster den her:');
     setText($('as-wfdir'), w ? `${fmtDeg(w.dir)} ${compass(w.dir)}` : '–');
     setText($('as-wfms'), w ? `${fmtKn(w.ms)} m/s` : '–');
     setHidden($('as-forecast'), !a.observed);
@@ -1943,16 +1955,18 @@ function drawCourse(a, hl) {
 // seilene trolig feil. Ligger den jevnt lavere eller høyere enn baugen i rådet, kommer vinden trolig fra et annet sted
 // enn varslet – i fjorder og sund er det vanlig. Da foreslår appen vinden båten seiler etter, med én knapp for å bruke den.
 const SLOW_ON = 0.7, SLOW_OFF = 0.82;      // fart i forhold til den beregnede: under 70 % gir et råd, til den er over 82 %
-const SHIFT_ON = 9, SHIFT_OFF = 5;         // grader mellom kursen båten holder og baugen i rådet
-let sailing = { key: '', t: 0, slow: 0, shown: null, shift: null };
+const ADOPT_MS = 60000, ADOPT_MINS = 2;    // så lenge (ms) må båten ligge for lavt på rett kurs, eller så nær (min) må det være grunt, før appen retter vinden selv
+let boardWind = { stb: null, port: null }; // vinden den siste baugen på hver halse tydet på
+let keepForecast = 0;                      // sist du trykket «Bruk varselet igjen»: da retter ikke appen vinden selv på en time
+let sailing = { key: '', t: 0, slow: 0, shown: null, shift: null, since: 0, wide: null, adopt: null };
 let figNow = { side: null, twa: 0 };       // vinkelen figuren og trimrådet bruker: byttes først når den har flyttet seg mer enn 4°
 function watchSailing(a, hl) {
   const now = Date.now(), t = a.track || a;
   if (t.twa != null && (figNow.side !== t.side || Math.abs(figNow.twa - t.twa) > 4)) figNow = { side: t.side, twa: Math.round(t.twa) };
-  const out = { twa: t.twa != null ? figNow.twa : null, slow: null, shift: null };
+  const out = { twa: t.twa != null ? figNow.twa : null, slow: null, shift: null, wide: null };
   const on = (a.mode === 'tack' ? a.keptTack : a.mode === 'direct' && !a.turn && !a.blocked) && hl.turnTo == null && !a.approach && !a.shoalHere && !a.cornered && !boat.stale;
   const key = on ? [nav.idx, a.mode, t.side, a.observed ? settings.obsWind.at : ''].join('|') : '';
-  if (key !== sailing.key) sailing = { key, t: now, slow: 0, shown: null, shift: null };
+  if (key !== sailing.key) sailing = { key, t: now, slow: 0, shown: null, shift: null, since: 0, wide: null, adopt: null };
   if (!on || now - sailing.t < 45000) return out; // ny baug: la båten få opp farten først
   // Farten det siste minuttet mot den beregnede (begge over grunn)
   const xs = boat.samples.filter(s => boat.ts - s.t <= 60000), sog = xs.reduce((q, s) => q + s.sog, 0) / Math.max(1, xs.length);
@@ -1962,19 +1976,41 @@ function watchSailing(a, hl) {
     if (!sailing.shown || Math.abs(sailing.shown.sog - sog) >= 0.4 || Math.abs(sailing.shown.want - t.sog) >= 0.4) sailing.shown = { sog, want: t.sog };
     out.slow = { ...sailing.shown, long: now - sailing.slow > 120000 };
   }
-  // Kursen mot vinden: så høyt båten kommer, viser hvor vinden kommer fra. Kurs over grunn på bidevind er ca. 48° fra vinden.
-  const beat = a.mode === 'tack' ? a.maneuver === 'slå' : t.twa < 62;
-  const held = beat && (boat.sog ?? 0) >= 2 ? heldCourse(40000, sailing.t) : null;
-  if (held && held.secs >= 30 && held.spread <= 10) {
-    const d = angleDiff(a.mode === 'tack' ? a.cog : a.track ? a.track.cog : a.btw, held.cog), low = t.side === 'stb' ? -d : d; // + = lavere (lenger fra vinden) enn rådet
-    const dir = a.mode === 'tack' ? a.wind.dir + d : held.cog + (t.side === 'stb' ? 48 : -48);
-    if (a.mode === 'tack' ? Math.abs(low) >= SHIFT_ON : low >= SHIFT_ON && Math.abs(angleDiff(dir, a.btw)) < 44) {
-      const r = norm360(Math.round(dir / 5) * 5);
-      if (!sailing.shift || Math.abs(angleDiff(sailing.shift.dir, r)) >= 5) sailing.shift = { dir: r, low: low > 0 };
-    } else if (Math.abs(low) < SHIFT_OFF) sailing.shift = null;
+  // Kursen mot vinden: så høyt båten kommer, viser hvor vinden kommer fra (se js/windguess.js)
+  const straight = a.mode === 'direct', beating = straight ? t.twa < 62 : a.maneuver === 'slå';
+  const held = beating && (boat.sog ?? 0) >= 2 ? heldCourse(40000, sailing.t) : null;
+  if (!held || held.secs < 30 || held.spread > 10) { out.shift = sailing.shift; out.wide = sailing.wide; return out; }
+  const d = angleDiff(straight ? (a.track ? a.track.cog : a.btw) : a.cog, held.cog), low = t.side === 'stb' ? -d : d; // + = lavere (lenger fra vinden) enn rådet
+  const mine = { side: t.side, dir: norm360(straight ? held.cog + (t.side === 'stb' ? CLOSE_COG : -CLOSE_COG) : a.wind.dir + d), exact: Math.abs(low) >= SHIFT_OFF, t: now, lat: boat.pos.lat, lng: boat.pos.lng };
+  // På rett kurs sier kursen noe om vinden bare når båten ikke kommer opp på den
+  const stuck = straight && low >= SHIFT_ON && Math.abs(angleDiff(mine.dir, a.btw)) < 44;
+  if (straight && !stuck) { if (Math.abs(low) < SHIFT_OFF) sailing.shift = sailing.wide = null; return Object.assign(out, { shift: sailing.shift, wide: sailing.wide }); }
+  boardWind[t.side] = mine;
+  const g = guessWind(a.wind.dir, mine, boardWind[t.side === 'stb' ? 'port' : 'stb']), cog = Math.round(held.cog) % 360;
+  if (g.dir != null && Math.abs(g.off) >= SHIFT_ON) {
+    const r = norm360(Math.round(g.dir / 5) * 5);
+    if (!sailing.shift || sailing.shift.low !== g.low) sailing.since = now;
+    if (!sailing.shift || sailing.shift.low !== g.low || Math.abs(angleDiff(sailing.shift.dir, r)) >= 5) sailing.shift = { dir: r, low: g.low, cog };
+  } else if (Math.abs(g.off) < SHIFT_OFF) sailing.shift = null;
+  // Lavt på begge baugene: da er det trimmen eller styringen, ikke vinden
+  if (g.wide >= 8 && !sailing.shift) sailing.wide = Math.round((CLOSE_COG + g.wide) / 5) * 5; else if (g.wide < 5 || sailing.shift) sailing.wide = null;
+  // Retter appen vinden selv? På rett kurs hjelper det ikke med et råd båten ikke kommer opp på: da gjør den det når båten
+  // har ligget for lavt en stund, eller når det er grunt forut på kursen den faktisk holder. Under kryss når begge
+  // baugene tyder på det samme. Viser bare den ene baugen feil, kan det like gjerne være trimmen: da er det du som avgjør.
+  if (now - keepForecast > 3600e3) {
+    const hz = stuck ? hazardAhead() : null;
+    if (stuck && hz && !hz.here && hz.mins < ADOPT_MINS) sailing.adopt = sailing.shift || { dir: norm360(Math.round(mine.dir / 5) * 5), low: true, cog };
+    else if (sailing.shift && (stuck || g.sure) && now - sailing.since > (g.sure ? ADOPT_MS / 3 : ADOPT_MS)) sailing.adopt = sailing.shift;
   }
-  out.shift = sailing.shift;
+  out.shift = sailing.shift; out.wide = sailing.wide;
   return out;
+}
+/** Appen retter vinden etter hvordan båten seiler, og sier fra om det. */
+function adoptWind({ dir, cog, low }) {
+  sailing.adopt = null;
+  const was = assist.wind.dir, high = assist.mode === 'direct' && low;
+  setObsWind(dir, assist.wind.ms, 'boat');
+  toast(`${high ? `Du kommer ikke høyere enn ca. ${fmtDeg(cog)}. ` : 'Kursene du holder, tyder på en annen vind: '}${high ? 'Vinden' : 'den'} kommer trolig fra ${fmtDeg(settings.obsWind.dir)} her, ikke ${fmtDeg(was)}. Rådet er rettet etter det.`, 9000);
 }
 const LEARN = { slaa: 'Lær å slå', jibbe: 'Lær å jibbe', trim: 'Lær å trimme', reve: 'Lær å reve', vind: 'Lær om vinden' };
 let learnNow = null; // delen av seilskolen knappen «Lær …» åpner
@@ -2000,14 +2036,16 @@ function onAssistClick(e) {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.act === 'reroute') rerouteFromHere();
-  if (b.dataset.act === 'forecast') clearObsWind();
-  if (b.dataset.act === 'usewind' && assist && assist.wind) { setObsWind(+b.dataset.dir, assist.wind.ms); toast(`Regner med vind fra ${fmtDeg(settings.obsWind.dir)} de neste tre timene. Juster under «Hvorfor?»`, 5000); }
+  if (b.dataset.act === 'forecast') { keepForecast = Date.now(); clearObsWind(); }
+  if (b.dataset.act === 'usewind' && assist && assist.wind) { setObsWind(+b.dataset.dir, assist.wind.ms, 'boat'); toast(`Regner med vind fra ${fmtDeg(settings.obsWind.dir)} i dette området. Juster under «Hvorfor?»`, 5000); }
   if (b.dataset.act === 'learn') openSchool(learnNow);
   if (b.dataset.wf) {
     // Start fra vinden assistenten bruker nå (varsel eller egen), og flytt den ett hakk
     const w = assist && assist.wind ? assist.wind : { dir: 0, ms: 5 };
     const d = +b.dataset.d;
-    setObsWind(b.dataset.wf === 'dir' ? Math.round(w.dir / 5) * 5 + d : w.dir, b.dataset.wf === 'ms' ? w.ms + d : w.ms);
+    // (Bare retningen: da følger styrke og kast fortsatt varselet.)
+    setObsWind(b.dataset.wf === 'dir' ? Math.round(w.dir / 5) * 5 + d : w.dir, b.dataset.wf === 'ms' ? w.ms + d : w.ms,
+      b.dataset.wf === 'dir' && assist && assist.wind && (!assist.observed || settings.obsWind.dirOnly) ? 'hand' : null);
   }
 }
 
@@ -2251,7 +2289,8 @@ function syncObsInputs() {
 }
 function renderObsNote() {
   $('obs-note').textContent = obsActive()
-    ? `Egen vind brukes til kl. ${hm(settings.obsWind.at + OBS_MS)}. Etter det går appen tilbake til varselet.`
+    ? settings.obsWind.dirOnly ? `Vindretningen er rettet${settings.obsWind.dirOnly === 'boat' ? ' etter hvordan båten seiler' : ''}. Den gjelder i dette området til kl. ${hm(settings.obsWind.at + OBS_MS)}, og styrken følger varselet.`
+      : `Egen vind brukes til kl. ${hm(settings.obsWind.at + OBS_MS)}. Etter det går appen tilbake til varselet.`
     : 'Sann vind, rettvisende retning. Seilassistenten bruker den i tre timer i stedet for varselet. Du kan også justere vinden med ett trykk under «Hvorfor?» mens du navigerer.';
 }
 
@@ -2688,7 +2727,10 @@ setInterval(gpsTick, 2000);   // oppdag at posisjonene har stoppet
 setInterval(() => {
   if (mob) renderMob(); // klokka i MOB-panelet
   // Egen vind som er blitt for gammel: tilbake til varselet
-  if (settings.obsWind && settings.obsWind.on && !obsActive()) { clearObsWind(); toast('Egen vind er over tre timer gammel – bruker varselet igjen', 5000); }
+  const o = settings.obsWind;
+  if (o && o.on && !obsActive()) { clearObsWind(); toast('Egen vind er over tre timer gammel – bruker varselet igjen', 5000); }
+  // … eller båten er kommet til et annet område enn der vindretningen ble rettet
+  else if (o && o.on && o.dirOnly && boat.pos && !boat.lost && distanceNm(o, boat.pos) > OBS_NM) { clearObsWind(); toast('Du er i et annet område enn der vinden ble rettet – bruker varselet igjen', 6000); }
 }, 1000);
 addEventListener('pagehide', () => save('track.v1', track));
 syncWake(); // navigasjon eller MOB som var i gang da appen ble lukket

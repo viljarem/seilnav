@@ -10,7 +10,7 @@
 
 // Versjonsmerket regnes ut fra innholdet i filene i SHELL. Sett det med:  node tools/stamp.mjs
 // (testene sier fra hvis det er glemt). Uten nytt merke får ingen den nye versjonen.
-const VERSION = 'ea231bba762e';
+const VERSION = '2c571092fe49';
 const CACHE = 'seilnav-app-' + VERSION;
 const TILES = 'seilnav-tiles-v1';
 const DEPTH = 'seilnav-depth-v1';
@@ -20,7 +20,7 @@ const TILE_FRESH = 4 * 24 * 3600e3;       // Kartverket lar kartblad leve i fire
 const DEPTH_TILE = /\/data\/depth\/[fc]\/[^/]+\.bin\.gz$/;
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js', 'js/practice.js',
+  'js/app.js', 'js/nav.js', 'js/store.js', 'js/seamarks.js', 'js/school.js', 'js/practice.js', 'js/windguess.js',
   'js/weather.js', 'js/tide.js', 'js/polar.js', 'js/sailing.js', 'js/beat.js', 'js/coach.js', 'js/sun.js',
   'js/routing.js', 'js/router-worker.js', 'data/depth/index.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',

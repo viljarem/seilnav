@@ -1,5 +1,5 @@
 // Mange tilfeldige seilaser etter hverandre (se passage.mjs), med oppsummering. Hver seilas kjøres i sin egen prosess.
-// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [-j antall samtidig] [--save=fil]
+// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [-j antall samtidig] [--save=fil]
 //        --save=fil skriver én linje JSON per seilas til filen (til feilsøking)
 // Uten tall kjøres frø 1–120 (ca. ett minutt). Avslutter med feil hvis en båt som fulgte rådene gikk på grunn,
 // et råd vippet fram og tilbake (uten støy), teksten inneholdt regnefeil, eller appen kastet en feil.
@@ -10,10 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
-const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
-const ji = args.indexOf('-j'), flags = args.filter(a => /^--/.test(a) && !a.startsWith('--save='));
+const ji = args.indexOf('-j');
+const nums = args.filter((a, i) => /^\d+$/.test(a) && (ji < 0 || i !== ji + 1)).map(Number);
+const flags = args.filter(a => /^--/.test(a) && !a.startsWith('--save='));
 const save = (args.find(a => a.startsWith('--save=')) || '').slice(7);
-if (ji >= 0) nums.splice(nums.indexOf(+args[ji + 1]), 1);
 const first = nums[0] || 1, last = nums[1] || (nums[0] ? nums[0] : 120);
 const jobs = ji >= 0 ? +args[ji + 1] : Math.max(1, Math.min(4, os.cpus().length));
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'passage.mjs');
@@ -50,4 +50,4 @@ console.log(`${rows.length} seilaser${flags.length ? ' (' + flags.join(' ') + ')
   + ` · sekunder med «grunt forut»-varsel: ${sum('alerts')} · sekunder «trangt»: ${sum('tight')} · ${sum('reroutes')} ganger «Ny rute herfra»`
   + ` · styrehint: ${sum('hints')} fulgt, vist i ${sum('hintSecs')} s · ${sum('boards')} baug · ${sum('mins')} min seilt`);
 // Med støy kan typen råd skifte et par ganger i et grenseland uten at det er en feil: da telles det, men felles ikke
-process.exit(aground.length || broken.length || lost.length || (!noisy && flipped.length) ? 1 : 0);
+process.exit(!rows.length || aground.length || broken.length || lost.length || (!noisy && flipped.length) ? 1 : 0);

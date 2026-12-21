@@ -9,11 +9,15 @@
 //  - Kompass (opts.compass): mannskapet styrer tallet i rådet på kompasset. Strøm og avdrift flytter da båten til
 //    siden for kursen, og mannskapet retter opp når appen sier «styr N° mer til styrbord/babord». Under kryss seiler
 //    det etter vinden (styrekursen appen regner med for baugen), slik en seiler gjør.
-import { gps, tick, move, view, shallow } from './env.mjs';
+//
+// opts.real: vinden kommer i virkeligheten fra en annen kant enn varslet. Da kan ikke båten alltid holde kursen i
+// rådet: mannskapet styrer så nær den som seilene tillater (48° fra den virkelige vinden over grunn).
+import { $, gps, tick, move, view, shallow } from './env.mjs';
 import { bearing, distanceNm, angleDiff } from '../../js/nav.js';
 import { leeway } from '../../js/polar.js';
 
 const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const CLOSE = 48; // så nær vinden kommer båten, over grunn (det samme som appen regner med)
 /** Hva slags råd dette er (uten tallene) – brukes til å se om rådet vipper fram og tilbake. */
 export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'nå' : /^Fortsett/.test(m) ? 'fortsett' : /^Trangt/.test(m) ? 'trangt' : /^Grunt i veien/.test(m) ? 'grunt i veien'
   : /^Nær/.test(m) ? 'nær' : /^Grunt her/.test(m) ? 'grunt her' : /^Ingen vind/.test(m) ? 'ingen vind' : m ? 'annet: ' + m : '';
@@ -25,14 +29,16 @@ export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'n�
  *  current: { to, kn } → strømmen flytter båten.
  *  compass: styr tallet i rådet på kompasset (se over). wind: { dir } = vinden der båten er (for avdrift),
  *           lee: avdrift i forhold til det appen regner med (standard 1,25), motor: ingen avdrift.
+ *  real: { dir } = der vinden virkelig kommer fra. close: så nær den kommer mannskapet over grunn (standard 48°). useWind: mannskapet trykker «Bruk vind fra …» når knappen vises.
  * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, alerts, tight, hints, toasts, log, hist }.
  */
 export async function follow(t, from, opts = {}) {
-  const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, log: [], hist: [], kinds: [] };
+  const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
   let rerouted = -999;
   const kn = opts.kn || 5.1, rnd = opts.noise || null;
   const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.707; };
   let cog = opts.cog0 ?? null, last = '', lastMain = null, lastKind = null, slow = 0;
+  let side = null, told = cog; // halsen mannskapet seiler på, og kursen i rådet det følger
   let hdg = null, trim = 0, trimmed = -999; // kompass: kursen som styres, og det mannskapet har lagt til etter hint fra appen
   while (out.secs < (opts.maxSecs || 6000)) {
     const w = view();
@@ -51,10 +57,19 @@ export async function follow(t, from, opts = {}) {
     const m = /styr (\d+)°/i.exec(w.main);
     if (m) {
       const adv = +m[1];
-      if (cog == null || turn(adv, cog) > 8) out.boards++;
-      if (rnd && cog != null && turn(adv, cog) > 60) slow = 12; // et slag tar tid
-      if (cog == null || turn(adv, cog) > 15) trim = 0;         // ny kurs: det som var lagt til, gjelder ikke lenger
-      cog = adv;
+      if (told == null || turn(adv, told) > 8) out.boards++;
+      if (rnd && told != null && turn(adv, told) > 60) slow = 12; // et slag tar tid
+      if (told == null || turn(adv, told) > 15) trim = 0;         // ny kurs: det som var lagt til, gjelder ikke lenger
+      cog = told = adv;
+      if (opts.real && !power) {
+        const s = /(styrbord|babord) halse/.exec(w.tag);
+        if (s) side = s[1];
+        // Høyere enn dette blafrer seilene: mannskapet faller av til de trekker
+        const rel = angleDiff(opts.real.dir, cog); // + = kursen ligger til høyre for vinden (babord halse)
+        const close = opts.close || CLOSE;
+        if (side && Math.abs(rel) < 90 && (side === 'babord' ? rel : -rel) < close) cog = (opts.real.dir + (side === 'babord' ? close : -close) + 360) % 360;
+        if (opts.useWind && !$('as-usewind').hidden) { t.setObsWind(+$('as-usewind').dataset.dir, t.assist.wind.ms); out.asked.push(`${out.secs}: ${$('as-usewind').dataset.dir}°`); }
+      }
       if (opts.compass) {
         // Under kryss seiler mannskapet etter vinden: styrekursen appen regner med for baugen som vises
         const a = t.assist, near = x => x != null && turn(x, adv) <= 3;
@@ -73,7 +88,7 @@ export async function follow(t, from, opts = {}) {
       const e = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub), pk = /Peiling pkt \d+(\d{3})°/.exec(w.instr);
       const brg = e ? +e[1] : pk ? +pk[1] : null;
       if (brg == null) { out.end = 'uten råd: ' + w.main; break; }
-      out.tight++; cog = brg; hdg = brg; trim = 0; speed = 4; power = true;
+      out.tight++; cog = told = brg; hdg = brg; trim = 0; speed = 4; power = true;
     }
     if (/mer til (styrbord|babord)/.test(w.sub)) out.hintSecs++;
     if (slow > 0) { slow--; speed *= 0.6; }
