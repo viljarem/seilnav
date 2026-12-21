@@ -373,6 +373,13 @@ test('siste baug etter et kryss heter det samme på begge sider av laylinen', ()
   assert.match(headline(a).sub, /Slå om ca\. 2 min$/);
   a.hoursA = 10 / 3600;
   assert.match(headline(a).main, /^Slå nå/);
+  // Like ved grensen vipper ikke teksten når GPS-posisjonen flytter seg litt: har rådet sagt «siste baug», gjelder det
+  Object.assign(a, { hoursA: 120 / 3600, hoursB: 18 / 3600 });
+  assert.match(headline(a).sub, /Slå om ca\. 2 min$/);
+  a.lastSaid = true;
+  assert.match(headline(a).sub, /Siste baug – ved punktet/);
+  a.hoursA = 10 / 3600;
+  assert.doesNotMatch(headline(a).main, /^Slå nå/, '«siste baug» følges ikke av «slå nå» ved laylinen');
   // Rett kurs på en etappe som er krysset (a.lastBoard, satt av appen): samme ord, og bare halsen som merkelapp
   const d = analyze(A, { lat: 59.84, lng: 5.59 }, { dir: 0, ms: 7 }, null, S, 48);
   assert.equal(d.mode, 'direct');
@@ -611,6 +618,16 @@ test('dybdesjekk: en rett linje over Stord går over land', async () => {
   const c = await ask({ type: 'check', wps: [HOME_WATER, { lat: 59.93, lng: 5.33 }], cfg: CFG });
   assert.equal(c.legs[0].state, 'land');
   assert.ok(c.legs[0].at && c.legs[0].at.lat > 59.8);
+});
+
+test('avstand til sjøen: om bord, hjemme på land, langt inne på Stord og utenfor dybdedataene', async () => {
+  const pts = [MID_FJORD, { lat: 59.82, lng: 5.518 }, { lat: 59.835, lng: 5.46 }, { lat: 59.91, lng: 10.75 }];
+  const r = await ask({ type: 'near', pts, cfg: CFG });
+  assert.ok(r.ok && r.pts.length === 4);
+  assert.deepEqual([r.pts[0].shore, r.pts[0].m], [0, 0], 'midt i fjorden');
+  assert.ok(r.pts[1].shore > 200 && r.pts[1].shore < 700 && r.pts[1].m >= r.pts[1].shore, `hus ved Rommetveit: ${JSON.stringify(r.pts[1])}`);
+  assert.deepEqual([r.pts[2].shore, r.pts[2].m], [null, null], 'mer enn 2 km fra sjøen');
+  assert.ok(r.pts[3].nodata, 'Oslo');
 });
 
 test('stråler: land på tvers av fjorden, fritt langs den, og ingen data utenfor', async () => {

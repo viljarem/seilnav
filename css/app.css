@@ -351,6 +351,8 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
 #sheet-route .summary div { padding: 6px 8px; }
 #sheet-route .summary b { font-size: 18px; }
 #sheet-route .fromto { margin: 2px 0 4px; }
+.landrow { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+.landrow button { border: 0; background: none; padding: 10px 0 10px 4px; margin: -10px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
 #sheet-route .actions.big { margin-top: 6px; }
 #sheet-route { max-height: 56vh; }
 @media (min-width: 820px) { #sheet-route { max-height: calc(100vh - 200px); } }

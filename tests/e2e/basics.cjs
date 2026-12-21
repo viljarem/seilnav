@@ -1,6 +1,6 @@
 // Nettlesertest: grunnfunksjonene – tegne rute selv, lagre og åpne, dybdesjekk, vær-ark, kartvalg og innstillinger.
 // Kjøres med:  node tests/e2e/basics.cjs   (lokal server må gå, se helpers.cjs)
-const { open, tick, view, text, check, done, sailTo } = require('./helpers.cjs');
+const { open, tick, view, text, check, done, sailTo, routeReady } = require('./helpers.cjs');
 
 (async () => {
   const app = await open({ clock: true, wind: { dir: 200, ms: 6, gust: 9 }, ocean: { to: 30, ms: 0.3, wave: 0.4 }, view: { lat: 59.845, lng: 5.54, zoom: 13 } });
@@ -89,5 +89,27 @@ const { open, tick, view, text, check, done, sailTo } = require('./helpers.cjs')
   });
   check('en kort rute zoomer verken helt inn eller langt ut', fit.zoom >= 12 && fit.zoom <= 16, JSON.stringify(fit));
   check('båten vises mellom tidslinjen og arket', fit.boatY != null && fit.boatY < fit.sheetTop && fit.boatY > fit.sliderBottom - 30, JSON.stringify(fit));
-  await done(small);
+  await done(small, true);
+
+  // Turen planlegges i sofaen: båten ligger i havna, ikke der telefonen er
+  console.log('Planlegging hjemmefra');
+  const land = await open({ clock: true, wind: { dir: 10, ms: 7, gust: 10 }, view: { lat: 59.8537, lng: 5.5500, zoom: 13 } });
+  const from = () => text(land.page, '#rt-fromto'), note = async () => (await land.page.isVisible('#rt-land') ? text(land.page, '#rt-land') : '');
+  await land.gps(59.8350, 5.4600, { kn: 0 }); await tick(land, 800); // midt inne på Stord, mer enn 2 km fra sjøen
+  await sailTo(land);
+  check('langt inne på land starter turen fra hjemmehavna', /^Fra Rommetveit båtlag/.test(await from()) && /på land, så turen starter fra hjemmehavna/.test(await note()) && !(await land.page.isVisible('#rt-land-btn')) && /Distanse/.test(await text(land.page, '#rt-summary')), `${await from()} · ${await note()}`);
+  await land.page.click('#sheet-route .close'); await tick(land, 300);
+  await land.gps(59.8200, 5.5180, { kn: 0 }); await tick(land, 800); // et hus noen hundre meter fra sjøen
+  await land.page.evaluate(() => document.querySelector('#btn-follow').getAttribute('aria-pressed') === 'true' && document.querySelector('#btn-follow').click());
+  await sailTo(land);
+  check('hjemme nær sjøen også', /^Fra Rommetveit båtlag/.test(await from()) && /Start der telefonen er/.test(await note()), `${await from()} · ${await note()}`);
+  await land.page.click('#rt-land-btn'); await routeReady(land);
+  check('… med en knapp for å starte der telefonen er', /^Fra din posisjon/.test(await from()) && /Start fra hjemmehavna/.test(await note()) && /Distanse/.test(await text(land.page, '#rt-summary')), `${await from()} · ${await note()}`);
+  await land.page.click('#rt-land-btn'); await routeReady(land);
+  check('… og tilbake', /^Fra Rommetveit båtlag/.test(await from()), await from());
+  await land.page.click('#sheet-route .close'); await tick(land, 300);
+  await land.gps(59.8170, 5.5300, { kn: 0 }); await tick(land, 800); // ved brygga
+  await sailTo(land);
+  check('om bord starter turen der båten er', /^Fra din posisjon/.test(await from()) && (await note()) === '', `${await from()} · ${await note()}`);
+  await done(land);
 })();

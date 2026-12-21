@@ -95,6 +95,11 @@ export function rayCast(origin, rays, minDepth) {
   return call({ type: 'rays', origin, rays, minDepth });
 }
 
+/** Hvor langt er det fra hvert av punktene til farbart vann (se near i router-worker.js)? */
+export function nearWater(pts, cfg) {
+  return call({ type: 'near', pts, cfg });
+}
+
 /** Område med dybdedata: lastes fra indeksen over fliser. Før den er lastet brukes et grovt rektangel. */
 export const COVERAGE = { name: 'Vestlandet', lat0: 58.0, lat1: 63.8, lon0: 4.4, lon1: 9.2 };
 let depthIndex = null;

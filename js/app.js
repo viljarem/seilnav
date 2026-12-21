@@ -9,7 +9,7 @@ import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tac
 import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
 import { guessWind, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
-import { weatherFor, bestRoute, checkRoute, rayCast, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
+import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
 import { sunTimes, lightAt } from './sun.js';
 import { TWA as POLAR_TWA } from './polar.js';
 
@@ -345,7 +345,7 @@ function setFollow(on) {
 }
 
 // ---------- Rute ----------
-const blankRoute = () => ({ name: '', wps: [], speed: settings.sailSpeed, departure: null, mode: 'sail', pref: 'fast', auto: false, from: null, to: null, fromName: '' });
+const blankRoute = () => ({ name: '', wps: [], speed: settings.sailSpeed, departure: null, mode: 'sail', pref: 'fast', auto: false, from: null, to: null, fromName: '', ashore: null });
 let route = { ...blankRoute(), ...(load('route.current.v1', null) || {}) };
 let nav = load('nav.v1', { active: false, idx: 1 });
 let addMode = false;
@@ -660,6 +660,13 @@ function renderRoute() {
   $('rt-fromto').innerHTML = has
     ? `<span>Fra <b>${esc(route.fromName || `punkt 1`)}</b></span> <span>til <b>${esc(route.toName || `${fmtLat(to.lat)} ${fmtLng(to.lng)}`)}</b></span>`
     : '';
+  const land = has && route.auto && ['home', 'here', 'far'].includes(route.ashore) ? route.ashore : null;
+  $('rt-land').hidden = !land;
+  if (land) {
+    $('rt-land-text').textContent = land === 'here' ? 'Telefonen er på land.' : 'Telefonen er på land, så turen starter fra hjemmehavna.';
+    $('rt-land-btn').hidden = land === 'far';
+    $('rt-land-btn').textContent = land === 'here' ? 'Start fra hjemmehavna' : 'Start der telefonen er';
+  }
 
   // Rutevalg (raskest/komfort) bare for beregnede seilturer
   const alts = trip.alts;
@@ -933,9 +940,12 @@ function cancelTrip() {
 /** Ruten er endret for hånd: da er den ikke lenger en beregnet tur. */
 function editedByHand() { route.auto = false; cancelTrip(); }
 
-/** Ny tur fra båten (eller hjemmehavna) til et punkt, med trygg rute beregnet med en gang. */
+/**
+ * Ny tur fra båten (eller hjemmehavna) til et punkt, med trygg rute beregnet med en gang.
+ * opts.start: 'home' | 'here' = brukeren har valgt hvor turen starter (se startOnLand).
+ */
 function planTrip(dest, opts = {}) {
-  const fromBoat = !!boat.pos && !boat.lost;
+  const fromBoat = !!boat.pos && !boat.lost && opts.start !== 'home';
   const from = fromBoat ? { lat: boat.pos.lat, lng: boat.pos.lng } : { lat: settings.home.lat, lng: settings.home.lng };
   const to = { lat: dest.lat, lng: dest.lng };
   // Ny rute fra der båten er: resten av den gamle ruten gjelder til den nye er klar – og blir stående om beregningen ikke lykkes
@@ -945,6 +955,7 @@ function planTrip(dest, opts = {}) {
     from, to, fromName: fromBoat ? 'din posisjon' : settings.home.name, wps: keep.length ? [from, ...keep] : [from, to] };
   if (opts.speed > 0) route.speed = opts.speed;
   if (opts.departure) route.departure = opts.departure;
+  route.ashore = opts.start || (fromBoat && !opts.resume ? 'sjekk' : null); // (se startOnLand)
   // Underveis fortsetter navigasjonen mot det samme punktet som før, og så langs den nye ruten når den er klar
   nav = { active: !!opts.resume, idx: 1 };
   if (!nav.active) targetLine?.setLatLngs([]);
@@ -957,9 +968,32 @@ function planTrip(dest, opts = {}) {
   computeTrip();
 }
 
+/**
+ * Planlegges turen hjemmefra, ligger ikke båten der telefonen er. Er telefonen på land, starter turen derfor fra
+ * hjemmehavna – unntatt når den er langt unna (da er du trolig på tur med båten, og spaserer i havna).
+ * Arket sier hvor turen starter, med en knapp for å velge det andre. Gir false hvis turen er byttet ut imens.
+ */
+const ABOARD_M = 150, AWAY_NM = 15; // om bord: telefonen er på vannet i dybdedataene, eller så nær (GPS-feil, smale havner)
+async function startOnLand() {
+  const here = route.from, home = settings.home, run = ++trip.run;
+  if ((boat.sog ?? 0) > 2 || !covered(route.to) || !covered(home)) { route.ashore = null; return true; }
+  trip.busy = true; renderRoute();
+  const res = await nearWater([here], routeCfg('fast')).catch(() => null), p = res && res.ok && res.pts[0];
+  if (run !== trip.run) return false;
+  trip.busy = false;
+  if (!p || (p.shore != null && p.shore <= ABOARD_M)) { route.ashore = null; return true; }
+  if (p.m != null && distanceNm(here, home) > AWAY_NM) { route.ashore = 'here'; return true; }
+  route.ashore = p.m != null ? 'home' : 'far'; // far: ikke farbart vann innen 2 km fra telefonen, så turen kan ikke starte der
+  route.from = { lat: home.lat, lng: home.lng }; route.fromName = home.name;
+  route.wps[0] = { ...route.from };
+  commitRoute(); fitRoute();
+  return true;
+}
+
 /** Beregner raskeste (og komfort-) rute for turen. Resultatet legges rett inn som ruten. */
 async function computeTrip() {
   if (!route.auto || !route.from || !route.to) return;
+  if (route.ashore === 'sjekk' && !(await startOnLand())) return;
   const start = route.from, end = route.to;
   const status = $('br-status');
   if (!covered(start) || !covered(end)) {
@@ -1364,6 +1398,7 @@ function renderInstruments(n) {
 let ahead = { t: 0, busy: false, res: null, failed: false, failT: 0, gen: 0 }; // gen teller opp hver gang ruten endres
 let tight = { idx: -1, t: 0 }; // sist assistenten sa «for trangt til å krysse»
 let board = { side: null, t: 0 };  // baugen båten seiler på under kryss, og siden når
+let lastSaid = { idx: -1, side: null, t: 0 }; // sist rådet sa «siste baug» (se lastStub i sailing.js)
 const MIN_BOARD_MS = 20000;        // så lenge varer en baug minst før «Slå nå» ved laylinen (land og grunner gjelder alltid)
 let pocketHold = { idx: -1, side: null, kind: null, end: null, t: 0 }; // sist baugen ble kortet inn fordi neste baug er stengt lenger framme
 let landNow = { idx: -1, side: null, t: 0 };   // sist rådet var «slå nå» for land, grunne eller trangt farvann
@@ -1562,6 +1597,7 @@ function applyAhead(a) {
   if (a.mode === 'tack' && a.keptTack) {
     if (board.side !== a.side) { board = { side: a.side, t: now }; ahead.t = 0; } // ny baug: mål mot land med en gang
     a.fresh = now - board.t < MIN_BOARD_MS;
+    a.lastSaid = lastSaid.idx === nav.idx && lastSaid.side === a.side && now - lastSaid.t < 10000;
   }
   if (!needsTurnRay(a)) turnWait = 0;
   const r = ahead.res;
@@ -1815,6 +1851,7 @@ function renderAssist() {
   if (!a || !nav.active || mob) { targetLine.setLatLngs([]); setHidden(el, true); return; }
   showCourse(a);
   let hl = headline(a);
+  if (hl.last || (a.mode === 'direct' && a.lastBoard && !a.turn)) lastSaid = { idx: nav.idx, side: a.side, t: Date.now() };
   // Et «slå nå» blir stående til båten er over på den nye kursen (i inntil 8 s). Mens båten svinger, ligger kursen
   // midt mellom baugene, og rådet ville ellers hoppet tilbake til «styr som før» og så til «slå nå» igjen.
   // Gjelder bare mot vanlige kursråd – aldri mot råd om grunt vann, land eller trangt farvann.
@@ -2613,6 +2650,9 @@ function bindUi() {
     route.fromName = route.fromName || 'punkt 1';
     route.auto = true; trip.key = null; computeTrip();
   });
+  $('rt-land-btn').addEventListener('click', () => {
+    if (route.to) planTrip(route.to, { start: route.ashore === 'here' ? 'home' : 'here', name: route.name, toName: route.toName, speed: +route.speed, departure: route.departure });
+  });
   $('rt-draw').addEventListener('click', () => { cancelTrip(); route = blankRoute(); commitRoute(); setAddMode(true); });
   $('rt-mode').addEventListener('click', e => {
     const v = e.target.closest('button')?.dataset.v;
@@ -2628,6 +2668,7 @@ function bindUi() {
   });
   $('rt-reverse').addEventListener('click', () => {
     route.wps.reverse();
+    route.ashore = null;
     const auto = route.auto && route.from && route.to;
     cancelTrip();
     if (auto) {

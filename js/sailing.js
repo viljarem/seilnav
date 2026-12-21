@@ -224,7 +224,7 @@ export function tackDue(a) {
   const h = boardHours(a), end = boardEnd(a), land = end === 'land', secs = h * 3600;
   if (a.keptTack === false) return false; // båten ligger stille eller seiler ikke på noen av baugene ennå
   // Trengs bare noen sekunder på den andre baugen til slutt, er dette i praksis siste baug inn mot punktet
-  if (end === 'lay' && (a.hoursB * 3600 < 15 || shortLast(a))) return false;
+  if (end === 'lay' && lastStub(a)) return false;
   // Rett etter et slag (a.fresh) kommer ikke «Slå nå» ved laylinen: nær punktet blir baugene ellers bare noen sekunder lange
   if (!land && a.fresh) return false;
   // Skal båten slå tidligere fordi neste baug er stengt lenger framme, kommer «Slå nå» først når neste baug er fri herfra
@@ -233,8 +233,12 @@ export function tackDue(a) {
   return secs < nowS;
 }
 
-/** Ved målet: er det som gjenstår på den andre baugen kortere enn ankomstradien (a.reach), kommer båten fram uten å slå. */
-const shortLast = a => a.reach > 0 && a.other.sog * a.hoursB < a.reach;
+/**
+ * Er det som gjenstår på den andre baugen så kort at denne baugen i praksis går inn til punktet? Under 15 sekunder, eller
+ * (ved målet) kortere enn ankomstradien (a.reach). Har rådet først sagt «siste baug» (a.lastSaid), er grensene litt
+ * romsligere: ellers vipper teksten når GPS-posisjonen flytter seg et par meter.
+ */
+const lastStub = a => a.hoursB * 3600 < (a.lastSaid ? 24 : 15) || (a.reach > 0 && a.other.sog * a.hoursB < a.reach * (a.lastSaid ? 1.25 : 1));
 
 /** Rådet krever en sving gjennom vinden: hvilken manøver ('slå' | 'jibbe'), ny kurs og halsen båten kommer på. o = det båten skal over på. */
 const turnOf = (turn, o) => (turn ? { turnTo: crsOf(o), turn, side: o.side } : { turnTo: null });
@@ -286,7 +290,7 @@ export function headline(a) {
   if (a.hold && !land) return { main: `Styr ${crs(a)}`, tag: sideName(a.side), stay: crsOf(a), sub: 'Neste baug er stengt av grunt vann eller land her – fortsett til det er fritt' };
   // Trengs bare noen sekunder på den andre baugen til slutt, er dette i praksis siste baug inn mot punktet.
   // Samme grense som i tackDue: sier rådet «siste baug», kommer det ikke et «slå nå» ved laylinen etterpå.
-  const lastBoard = end === 'lay' && (a.hoursB * 3600 < 15 || shortLast(a));
+  const lastBoard = end === 'lay' && lastStub(a);
   if (tackDue(a)) {
     return { main: `${imp(a.maneuver, a)} nå – styr ${crs(a.other)}`, tag: sideName(a.other.side),
       sub: end === 'lay' ? `Neste baug går rett mot punktet${tooWindy(a.maneuver, a)}`

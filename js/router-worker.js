@@ -537,11 +537,36 @@ async function rays(msg) {
   return { ok: true, rays: out, inside: bad(cellAt(msg.origin)) };
 }
 
+/**
+ * Hvor ligger punktene i forhold til sjøen? Per punkt:
+ *  shore: meter til nærmeste vann, uansett dybde (0 = punktet ligger på vannet), eller null når det er mer enn 2 km
+ *  m, at: meter til nærmeste farbare vann og stedet, eller m: null når det er mer enn 2 km
+ *  nodata: punktet ligger utenfor dybdedataene
+ */
+async function near(msg) {
+  await loadIndex();
+  const M = levelMeta('f'), minDm = Math.ceil(msg.cfg.minDepth * 10 - 1e-9), buffer = Math.max(0, Math.round(msg.cfg.bufferM / M.cellM));
+  const R = 80, pad = 140; // 80 celler (2 km) å lete i, og litt til for å se om vannet henger sammen med fjorden
+  const pts = await Promise.all(msg.pts.map(async p => {
+    if (!hasData(p)) return { shore: null, m: null, nodata: true };
+    const c = globalCell(M, p), g = await regionGrid('f', c.x - pad, c.y - pad, c.x + pad, c.y + pad);
+    const { meta, data } = g, l = toCell(meta, p.lat, p.lng);
+    let shore = Infinity;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = l.x + dx, y = l.y + dy;
+      if (x >= 0 && y >= 0 && x < meta.width && y < meta.height && data[y * meta.width + x] < 254) shore = Math.min(shore, Math.hypot(dx, dy));
+    }
+    const s = nearestFree(makeWindow(g, 0, 0, meta.width - 1, meta.height - 1, minDm, buffer), l.x, l.y, R);
+    return { shore: isFinite(shore) ? Math.round(shore * M.cellM) : null, m: s ? Math.round(s.d * M.cellM) : null, at: s ? (s.d ? toLatLng(meta, s.x, s.y) : { lat: p.lat, lng: p.lng }) : null };
+  }));
+  return { ok: true, pts };
+}
+
 self.onmessage = async e => {
   const msg = e.data;
   try {
     const t = performance.now();
-    const res = msg.type === 'route' ? await route(msg) : msg.type === 'check' ? await check(msg) : msg.type === 'rays' ? await rays(msg) : { ok: true };
+    const res = msg.type === 'route' ? await route(msg) : msg.type === 'check' ? await check(msg) : msg.type === 'rays' ? await rays(msg) : msg.type === 'near' ? await near(msg) : { ok: true };
     res.ms = Math.round(performance.now() - t);
     self.postMessage({ id: msg.id, ...res });
   } catch (err) {
