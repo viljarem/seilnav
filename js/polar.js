@@ -2,9 +2,13 @@
 // ANSLÅTT tabell for en typisk 31-fots turbåt (vannlinje ca. 8,4 m, skrogfart ca. 7 kn),
 // i flatt vann med fulle seil. Justeres med "ytelse" i innstillingene, og kan
 // byttes mot målte data (f.eks. ORC-sertifikat) senere.
+//
+// Høyde på kryss: en turbåt som denne seiler best med baugen ca. 44° fra vinden, og driver i tillegg noen grader
+// sidelengs (avdrift, se leeway). Over grunn blir det ca. 48° til vinden på hver baug, altså ca. 96° mellom baugene.
+// Regnes det for høyt, kommer «Slå nå» for tidlig, og båten når ikke opp til punktet på neste baug.
 
 export const TWS = [6, 8, 10, 12, 14, 16, 20];               // sann vindstyrke, knop
-export const TWA = [40, 52, 60, 75, 90, 110, 120, 135, 150, 165, 180]; // sann vindvinkel, grader
+export const TWA = [44, 52, 60, 75, 90, 110, 120, 135, 150, 165, 180]; // sann vindvinkel, grader
 export const SPEED = [                                        // båtfart, knop
   [3.6, 4.5, 5.1, 5.5, 5.7, 5.8, 5.8],
   [4.3, 5.2, 5.8, 6.1, 6.3, 6.4, 6.4],
@@ -18,7 +22,16 @@ export const SPEED = [                                        // båtfart, knop
   [3.2, 4.2, 5.0, 5.6, 6.1, 6.5, 7.0],
   [3.0, 3.9, 4.7, 5.3, 5.8, 6.2, 6.8],
 ];
-export const MIN_TWA = 36; // kan ikke seile høyere enn dette
+export const MIN_TWA = 36; // kan ikke seile høyere enn dette. Mellom 44° og hit kniper båten: farten faller jevnt mot null.
+
+/**
+ * Avdrift (grader): så mye glir båten sidelengs unna vinden. Mest på bidevind (ca. 4°), nesten ingenting når
+ * vinden kommer aktenfor tvers. Kursen gjennom vannet er styrekursen flyttet så mye bort fra vinden.
+ */
+export function leeway(twa) {
+  twa = Math.abs(twa);
+  return twa <= 50 ? 4 : twa >= 110 ? 0 : 4 * (110 - twa) / 60;
+}
 
 function idx(arr, v) {
   if (v <= arr[0]) return [0, 0, 0];

@@ -1,0 +1,65 @@
+// Én tilfeldig seilas i Sunnhordland: «Seil hit» mellom to tilfeldige steder på sjøen, i tilfeldig vind,
+// med et mannskap som følger rådene sekund for sekund (se crew.mjs). Skriver én linje JSON med resultatet.
+// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [-v]
+//   --noise    GPS med støy, og slag som koster tid og fart
+//   --motor    turen går for motor
+//   --current  strøm på 0,3–0,8 m/s (0,6–1,6 kn) i tilfeldig retning, som også flytter båten
+//   --compass  mannskapet styrer tallet i rådet på kompasset (strøm og avdrift setter båten til siden),
+//              og retter opp når appen sier «styr N° mer til styrbord/babord»
+//   -v         skriv rådene underveis
+import { loadApp, gps, tick, settle, errors, $, wx, ask } from './env.mjs';
+import { follow } from './crew.mjs';
+
+const arg = f => process.argv.includes(f);
+const seedNo = +(process.argv[2] || 1);
+const stream = s0 => { let s = s0 >>> 0; const r = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 2 ** 32; }; for (let i = 0; i < 20; i++) r(); return r; };
+const rnd = stream(seedNo * 2654435761), noise = stream(seedNo * 40503 + 977); // støyen har egen tallrekke, så turen er den samme med og uten
+
+const box = { lat0: 59.70, lat1: 59.95, lng0: 5.35, lng1: 5.75 };
+const distNm = (a, b) => Math.hypot((a.lat - b.lat) * 60, (a.lng - b.lng) * 60 * Math.cos(a.lat * Math.PI / 180));
+/** Et tilfeldig sted med fritt vann minst 0,12 nm i alle retninger. */
+async function water() {
+  for (let i = 0; i < 400; i++) {
+    const p = { lat: box.lat0 + rnd() * (box.lat1 - box.lat0), lng: box.lng0 + rnd() * (box.lng1 - box.lng0) };
+    const r = await ask({ type: 'rays', origin: p, minDepth: 2.25, rays: [0, 45, 90, 135, 180, 225, 270, 315].map(brg => ({ brg, maxNm: 0.12, fan: 0 })) });
+    if (r.ok && !r.inside && r.rays.every(x => x.nm == null && !x.nodata)) return p;
+  }
+  throw new Error('fant ikke åpent vann');
+}
+
+const windDir = Math.floor(rnd() * 360), windMs = 4 + Math.round(rnd() * 6);
+wx.wind = { dir: windDir, ms: windMs, gust: windMs * 1.3 };
+const current = arg('--current') ? { to: Math.floor(rnd() * 360), ms: 0.3 + rnd() * 0.5 } : null;
+if (current) wx.ocean = { ...current, wave: 0.4 };
+const t = await loadApp({ storage: { 'disclaimer.v1': true, 'settings.v1': { home: { lat: 60.5, lng: 5.0 } } } });
+await settle(t);
+let A, B;
+for (let i = 0; i < 50; i++) { A = await water(); B = await water(); const d = distNm(A, B); if (d > 1.5 && d < 5) break; }
+gps(A.lat, A.lng, { kn: 0 }); await tick(t, 800);
+if (arg('--motor')) t.route.mode = 'motor';
+t.planTrip(B);
+for (let i = 0; i < 400 && (t.trip.busy || !t.trip.alts); i++) await tick(t, 250);
+const sum = { seed: seedNo, wind: `${windDir}°/${windMs}`, ...(current ? { current: `${current.to}°/${(current.ms * 1.943844).toFixed(1)} kn` } : {}), A: [+A.lat.toFixed(4), +A.lng.toFixed(4)], B: [+B.lat.toFixed(4), +B.lng.toFixed(4)], wps: t.route.wps.length };
+if (!t.trip.alts) { console.log(JSON.stringify({ ...sum, end: 'ingen rute: ' + $('br-status').textContent.slice(0, 80) })); process.exit(0); }
+t.startNav();
+for (let i = 0; i < 5; i++) await tick(t);
+
+const bad = [], subs = [], subEx = [];
+let subFlips = 0;
+const r = await follow(t, A, { kn: arg('--motor') ? 6 : 5.1, noise: arg('--noise') ? noise : null, current: current && { to: current.to, kn: current.ms * 1.943844 },
+  compass: arg('--compass'), wind: { dir: windDir }, motor: arg('--motor'), verbose: arg('-v'), each: (w, out) => {
+  // Tekst som avslører en regnefeil
+  for (const k of ['main', 'sub', 'note', 'alert', 'instr', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
+  // Underteksten som vipper mellom to begrunnelser med tre sekunders mellomrom
+  subs.push(w.sub.replace(/\d+/g, '#')); if (subs.length > 9) subs.shift();
+  const n = subs.length;
+  // (Et styrehint som kommer og blir borte igjen fordi mannskapet rettet opp, er ikke vipping.)
+  if (n >= 7 && subs[n - 1] !== subs[n - 4] && subs[n - 1] === subs[n - 7] && !/^Du holder/.test(subs[n - 1]) && !/^Du holder/.test(subs[n - 4])) { subFlips++; if (subEx.length < 3) subEx.push(`${out.secs} s «${subs[n - 4]}» ↔ «${subs[n - 1]}»`); }
+} });
+// Råd som vipper: A → B → A innen 12 sekunder. Uten støy sammenlignes hele rådet, med støy typen råd (kursen flytter seg da litt hele tiden).
+const h = arg('--noise') ? r.kinds.map(x => ({ ...x, main: x.k })) : r.hist, flips = [];
+for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
+console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
+  hints: r.hints, hintSecs: r.hintSecs,
+  subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
+process.exit(0);

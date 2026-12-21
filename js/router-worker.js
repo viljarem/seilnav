@@ -3,7 +3,7 @@
 // kostnaden for hvert steg er tiden det tar med vind, strøm og båtens fartsevne.
 // Kryss mot vinden regnes med effektiv fart (to baug), slik regattaprogrammer gjør.
 
-import { polarSpeed } from './polar.js';
+import { polarSpeed, leeway } from './polar.js';
 
 const DEG = Math.PI / 180;
 const MS_TO_KN = 1.943844;
@@ -33,7 +33,8 @@ function tile(level, key) {
   const k = level + '/' + key;
   if (tiles.has(k)) { const p = tiles.get(k); tiles.delete(k); tiles.set(k, p); return p; } // sist brukt sist
   const p = !index.set.has(key) ? Promise.resolve(null) : (async () => {
-    const res = await fetch(`../data/depth/${level}/${key}.bin.gz`);
+    // Dataversjonen står i adressen: flisene ligger i et eget lager på enheten (se sw.js) og hentes bare på nytt når den endres
+    const res = await fetch(`../data/depth/${level}/${key}.bin.gz?v=${index.version}`);
     if (!res.ok) throw new Error('Kunne ikke hente dybdedata');
     const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -193,14 +194,16 @@ function speedsFor(dirs, cond, cfg) {
   const motor = cond.ms == null || cond.ms < cfg.motorBelow;
   const tws = (cond.ms || 0) * MS_TO_KN;
   for (let h = 0; h < 360; h += 3) {
-    let bs, twa = 0;
+    let bs, twa = 0, thru = h; // thru = kursen gjennom vannet: styrekursen flyttet bort fra vinden med avdriften
     if (cond.ms == null) bs = cfg.sailSpeed;          // uten vær: fast fart
     else if (motor) bs = cfg.motorSpeed;
     else {
-      twa = Math.abs(((cond.dir - h + 540) % 360) - 180);
+      const rel = ((cond.dir - h + 540) % 360) - 180; // > 0: vinden inn fra styrbord
+      twa = Math.abs(rel);
       bs = polarSpeed(twa, tws) * cfg.perf;
+      thru = h + (rel > 0 ? -1 : 1) * leeway(twa);
     }
-    pts.push({ x: bs * Math.sin(h * DEG) + cvx, y: bs * Math.cos(h * DEG) + cvy, h, twa, bs });
+    pts.push({ x: bs * Math.sin(thru * DEG) + cvx, y: bs * Math.cos(thru * DEG) + cvy, h, twa, bs });
   }
   pts.push({ x: cvx, y: cvy, h: -1, twa: 0, bs: 0 }); // å ligge stille (driv med strømmen)
   const hp = hull(pts);

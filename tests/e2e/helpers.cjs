@@ -36,7 +36,7 @@ ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" tim
  * Åpner appen. opts:
  *  wind / ocean: været som etterlignes (objekt eller funksjon)
  *  view: {lat, lng, zoom} kartutsnitt ved start, storage: ekstra localStorage-verdier (uten «seilnav.»)
- *  met: 'ok' | 'down' (MET svarer ikke), device: Playwright-enhet (standard iPhone 13), realTiles: hent ekte kartblad
+ *  met: 'ok' | 'down' (MET svarer ikke) | 'hang' (forespørslene blir hengende, som med dårlig dekning), device: Playwright-enhet (standard iPhone 13), realTiles: hent ekte kartblad
  *  sw: true = service workeren kjører (kartblad hentes da på ordentlig; bruk sammen med realTiles)
  *  time: 'ÅÅÅÅ-MM-DDTtt:mm:ss+02:00' = klokka i appen settes til dette tidspunktet (og kan spoles)
  *  clock: true = klokka i nettleseren kan spoles (sail() går da ca. 20 ganger raskere enn virkeligheten)
@@ -57,6 +57,7 @@ async function open(opts = {}) {
   await ctx.route('https://api.met.no/**', route => {
     state.metCalls++;
     if (state.met === 'down') return route.abort();
+    if (state.met === 'hang') return; // aldri noe svar: appen må selv gi opp å vente
     const u = new URL(route.request().url());
     const lat = +u.searchParams.get('lat'), lng = +u.searchParams.get('lon');
     const body = u.pathname.includes('oceanforecast') ? metOcean(lat, lng, ocean, base) : metWind(lat, lng, wind, base);

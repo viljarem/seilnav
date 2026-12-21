@@ -1,7 +1,11 @@
 // Nettlesertest: appen uten nett. Service workeren skal lagre appen, sjøkartbladene og dybdedataene.
 // Henter ekte kartblad fra Kartverket (noen titalls), så denne trenger nett og kjøres ved behov:
 //   node tests/e2e/offline.cjs
+const fs = require('fs'), path = require('path');
 const { open, text, check, done } = require('./helpers.cjs');
+
+const DEPTH_FILES = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/depth/index.json'), 'utf8')).tiles.length * 2;
+const depthStored = page => page.evaluate(async () => (await (await caches.open('seilnav-depth-v1')).keys()).length);
 
 const A = { lat: 59.8170, lng: 5.5345 }, B = { lat: 59.8230, lng: 5.5360 };
 const ROUTE = { name: 'Kort tur', wps: [A, B], speed: 5.5, mode: 'sail', pref: 'fast', auto: false, departure: null, from: null, to: null, fromName: '' };
@@ -34,9 +38,15 @@ const shown = page => page.evaluate(() => [...document.querySelectorAll('img.lea
   check('«Lagre sjøkart langs ruten» henter kartene på forhånd', /er lagret \(\d+ kartblad, zoom 9–15\)/.test(status) && t.n > before, `${status} · ${before} → ${t.n} i lageret`);
   await page.click('#sheet-route .close');
 
-  // Vent til dybdedataene er lagret (starter 20 s etter oppstart)
-  await page.waitForFunction(() => !!localStorage.getItem('seilnav.depthStored'), null, { timeout: 90000 }).catch(() => {});
-  check('dybdedataene er lagret for bruk uten nett', await page.evaluate(() => !!localStorage.getItem('seilnav.depthStored')));
+  // Vent til dybdedataene er lagret (starter 20 s etter oppstart). De ligger i et eget lager som overlever nye versjoner.
+  for (let i = 0; i < 60 && await depthStored(page) < DEPTH_FILES; i++) await page.waitForTimeout(2000);
+  check('dybdedataene er lagret for bruk uten nett', await depthStored(page) === DEPTH_FILES, `${await depthStored(page)} av ${DEPTH_FILES} filer`);
+  await page.click('#btn-settings'); await page.waitForTimeout(600);
+  const st = await text(page, '#st-offline');
+  check('Innstillinger sier at dybdedataene ligger på enheten', /Dybdedataene for Vestlandet ligger på enheten/.test(st), st);
+  const ver = await text(page, '#app-version');
+  check('Innstillinger viser merket til versjonen i lageret', /\([0-9a-f]{12}\)/.test(ver), ver);
+  await page.click('#sheet-settings .close');
 
   // Uten nett: appen starter, kartet vises, og ruten kan sjekkes mot dybdedata
   await ctx.setOffline(true);
@@ -55,5 +65,9 @@ const shown = page => page.evaluate(() => [...document.querySelectorAll('img.lea
   await page.click('#rt-nav'); await page.waitForTimeout(6000);
   const assist = await text(page, '#assist');
   check('seilassistenten virker uten nett', /Styr \d+°/.test(assist), assist.slice(0, 120));
+  check('… og kjenner land og grunner uten nett', !/Ingen dybdedata/.test(assist), assist.slice(0, 160));
+  // En fil som ikke finnes skal gi feil uten nett – ikke forsiden (da ville appen tro at den fikk data)
+  const miss = await page.evaluate(() => fetch('data/depth/f/finnes_ikke.bin.gz?v=1').then(r => `svar ${r.status} ${r.headers.get('content-type')}`, () => 'feil'));
+  check('en fil som mangler gir feil uten nett, ikke forsiden', miss === 'feil', miss);
   await done(app);
 })();

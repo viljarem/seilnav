@@ -37,13 +37,13 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
   v = await view(page);
   check('gammelt varsel brukes videre', /010°/.test(v.cells[windKey(v.cells)] || ''), JSON.stringify(v.cells));
   await page.click('#btn-wx'); await tick(app, 500);
-  check('Vær-arket sier at varselet er gammelt', /Varselet er hentet kl\./.test(await text(page, '#wx-body')));
+  check('Vær-arket sier at varselet er gammelt', /Varselet er hentet (i går )?kl\./.test(await text(page, '#wx-body')), (await text(page, '#wx-body')).slice(-140));
   app.state.met = 'ok';
   await page.click('#sheet-wx .close');
   await page.clock.fastForward(3 * 60e3);
   for (let i = 0; i < 4; i++) { await app.gps(pos.lat, pos.lng, { kn: 5, cog: 0 }); await tick(app); }
   await page.click('#btn-wx'); await tick(app, 800); await page.click('#sheet-wx .close'); await tick(app, 300); await page.click('#btn-wx'); await tick(app, 800);
-  check('nytt varsel hentes når nettet er tilbake', !/Varselet er hentet kl\./.test(await text(page, '#wx-body')));
+  check('nytt varsel hentes når nettet er tilbake', !/Varselet er hentet/.test(await text(page, '#wx-body')));
   await page.click('#sheet-wx .close');
 
   // ---------- MOB ----------
@@ -62,6 +62,13 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
   check('ett trykk avslutter ikke', /Trykk igjen/.test((await view(page)).mob));
   await page.click('#mob-clear'); await tick(app, 200);
   check('to trykk avslutter', (await view(page)).mob === '');
+  // Posisjonene har stoppet: merket settes likevel med ett trykk, på den siste kjente – og sier hvor gammel den var
+  pos = await sail(app, north, 0, 5, 4);
+  for (let i = 0; i < 14; i++) await tick(app);
+  await page.click('.mobbtn'); await tick(app, 300);
+  v = await view(page);
+  check('MOB uten fersk posisjon: settes på siste kjente, og sier fra', /^MOB/.test(v.mob) && /posisjonen var \d+ s gammel/.test(v.mob) && /siste kjente posisjon \(\d+ s gammel\)/.test(v.toast), `${v.mob} · ${v.toast}`);
+  await page.click('#mob-clear'); await tick(app, 200); await page.click('#mob-clear'); await tick(app, 200);
   await done(app, true);
 
   // ---------- Navigasjon: riktig punkt, egen vind ----------
@@ -116,14 +123,32 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
   const fs = require('fs');
   const data = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
   check('kopien inneholder ruter og innstillinger', data.app === 'seilnav' && data.routes.length === 1 && data.settings.draft === 1.85, dl.suggestedFilename());
+  check('kopien har også ruten i kartet og sporet', Array.isArray(data.route.wps) && Array.isArray(data.track), Object.keys(data).join(', '));
   data.routes.push({ name: 'Importert', wps: [{ lat: 60, lng: 5 }, { lat: 60.1, lng: 5.1 }], speed: 5, mode: 'motor' });
-  data.settings.draft = 2.1; data.settings.ukjent = 'x'; data.settings.margin = 'tekst';
-  await page.setInputFiles('#bk-file', { name: 'kopi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
-  await tick(app, 500);
+  data.routes.push({ name: 'Ødelagt', wps: [{ lat: null, lng: 5 }, { lat: 'x', lng: 5.1 }] });
+  data.settings.draft = 2.1; data.settings.ukjent = 'x'; data.settings.margin = 'tekst'; data.settings.perf = 0; data.settings.showTacks = false;
+  data.route = { name: 'På vei', wps: ROUTE.wps, speed: 5, mode: 'sail' };
+  data.track = [{ lat: 59.8, lng: 5.5, t: 1000 }, { lat: 59.801, lng: 5.5, t: 61000 }, { lat: 'x', lng: 5.5, t: 62000 }];
+  const bring = async d => {
+    await Promise.all([page.waitForEvent('load'), page.setInputFiles('#bk-file', { name: 'kopi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(d)) })]);
+    await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'));
+    await tick(app, 500);
+    await page.click('#btn-settings'); await tick(app, 300);
+    return page.evaluate(() => { const g = k => JSON.parse(localStorage.getItem('seilnav.' + k)); return { s: g('settings.v1'), r: g('routes.v1'), cur: g('route.current.v1'), track: g('track.v1'), tacks: document.querySelector('#set-tacks').checked, draft: document.querySelector('#st-draft').value }; });
+  };
+  let st = await bring(data);
   v = await view(page);
-  check('kopien kan hentes inn igjen', /Hentet 2 ruter \(1 nye\)/.test(v.toast), v.toast);
-  const st = await page.evaluate(() => ({ s: JSON.parse(localStorage.getItem('seilnav.settings.v1')), r: JSON.parse(localStorage.getItem('seilnav.routes.v1')) }));
-  check('innstillinger med riktig type tas inn, resten hoppes over', st.s.draft === 2.1 && st.s.margin === 0.4 && !('ukjent' in st.s) && st.r.length === 2, JSON.stringify([st.s.draft, st.s.margin, st.r.length]));
+  check('kopien kan hentes inn igjen', /Hentet 2 ruter \(1 nye\), innstillingene, ruten i kartet og sporet/.test(v.toast), v.toast);
+  check('innstillinger med riktig type og verdi tas inn, resten hoppes over', st.s.draft === 2.1 && st.s.margin === 0.4 && st.s.perf === 0.9 && !('ukjent' in st.s) && st.r.length === 2, JSON.stringify([st.s.draft, st.s.margin, st.s.perf, st.r.length]));
+  check('ruten som lå i kartet og sporet er tilbake', st.cur.name === 'På vei' && st.cur.wps.length === 3 && st.track.length === 2, `${st.cur.name}, ${st.cur.wps.length} punkter, ${st.track.length} sporpunkter`);
+  check('appen viser det som ble hentet (også valgene i Kart-arket)', st.tacks === false && st.draft === '2.1', JSON.stringify([st.tacks, st.draft]));
+  // En kopi med en annen rute i kartet: ruten som ligger her blir stående, den fra kopien legges blant de lagrede
+  data.route = { name: 'Annen', wps: [{ lat: 59.9, lng: 5.4 }, { lat: 59.95, lng: 5.45 }], speed: 5, mode: 'sail' };
+  data.track.push({ lat: 59.802, lng: 5.5, t: 121000 });
+  st = await bring(data);
+  v = await view(page);
+  check('en rute som ligger i kartet skrives ikke over', st.cur.name === 'På vei' && st.r.some(r => r.name === 'Annen (fra kopien)') && st.r.length === 3 && /lagt blant de lagrede/.test(v.toast), `${st.cur.name} · ${st.r.map(r => r.name).join(', ')} · ${v.toast}`);
+  check('sporet flettes sammen uten dobbeltføring', st.track.length === 3, `${st.track.length} punkter`);
   await page.setInputFiles('#bk-file', { name: 'annet.json', mimeType: 'application/json', buffer: Buffer.from('{"hei":1}') });
   await tick(app, 500);
   check('andre filer avvises', /ikke en Seilnav-kopi/.test((await view(page)).toast));

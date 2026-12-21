@@ -12,7 +12,7 @@ export function loadWorker() {
   if (ready) return ready;
   globalThis.self = { postMessage: d => { const f = waiting.get(d.id); if (f) { waiting.delete(d.id); f(d); } } };
   globalThis.fetch = async url => {
-    const file = path.join(root, 'js', String(url));        // adressene er relative til js/
+    const file = path.join(root, 'js', String(url).split('?')[0]); // adressene er relative til js/
     try {
       const buf = await readFile(file);
       return new Response(buf, { status: 200 });

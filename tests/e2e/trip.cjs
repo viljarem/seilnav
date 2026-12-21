@@ -70,5 +70,34 @@ const VIEW = { lat: DEST.lat, lng: DEST.lng, zoom: 13 };
   for (let i = 0; i < 4; i++) { await app.gps(off.lat + 1e-4, off.lng, { kn: 5, cog: 0 }); await tick(app); }
   v = await view(page);
   check('etter ny rute er båten på rutelinjen igjen', !/fra rutelinjen/.test(v.note) && /m [BS]$/.test(v.cells['Kursavvik'] || ''), `${v.note} · avvik ${v.cells['Kursavvik']}`);
+
+  // ---------- Dårlig dekning: varselet blir hengende ----------
+  console.log('Ny rute underveis med dårlig dekning');
+  const stored = () => page.evaluate(() => ({ route: JSON.parse(localStorage.getItem('seilnav.route.current.v1')), nav: JSON.parse(localStorage.getItem('seilnav.nav.v1')) }));
+  const same = (x, y) => JSON.stringify(x.map(w => [w.lat, w.lng])) === JSON.stringify(y.map(w => [w.lat, w.lng]));
+  await page.clock.fastForward(40 * 60e3); // varselet som er hentet, er nå utløpt og må hentes på nytt
+  app.state.met = 'hang';                  // … men ingen forespørsler får svar
+  const here = { lat: off.lat + 3e-4, lng: off.lng + 2e-4 };
+  for (let i = 0; i < 4; i++) { await app.gps(here.lat, here.lng, { kn: 5, cog: 0 }); await tick(app); }
+  const old = await stored();
+  await page.click('#btn-route'); await tick(app, 300);
+  await page.click('#rt-reroute');
+  const mid = await stored();
+  check('mens den nye ruten regnes ut, gjelder resten av den gamle', mid.nav.active && mid.route.wps.length === old.route.wps.length - old.nav.idx + 1 && same(mid.route.wps.slice(1), old.route.wps.slice(old.nav.idx)),
+    `${old.route.wps.length} punkter, på vei mot nr. ${old.nav.idx + 1} → ${mid.route.wps.length} punkter`);
+  ok = false;
+  let waited = 0;
+  for (; waited < 40 && !ok; waited += 0.25) { await tick(app, 250); ok = /Ny rute klar/.test((await view(page)).toast); }
+  check('ruten kommer selv om varselet ikke lar seg hente (venter bare noen sekunder)', ok && waited <= 12, `${waited} s · ${(await view(page)).toast}`);
+  check('… og navigasjonen fortsetter', /^(Styr|Slå|Jibb|Fortsett)/.test((await view(page)).main), (await view(page)).main);
+
+  // Lar ruten seg ikke beregne (her: båten er utenfor området med dybdedata), blir den gamle stående
+  const before = await stored();
+  for (let i = 0; i < 3; i++) { await app.gps(57.5, 7.0, { kn: 5, cog: 0 }); await tick(app); }
+  await page.click('#rt-reroute'); await tick(app, 1500);
+  const after = await stored();
+  v = await view(page);
+  check('uten ny rute blir resten av den gamle stående', /ingen ny rute er beregnet/.test(v.toast) && after.route.wps.length >= 2 && same(after.route.wps.slice(-1), before.route.wps.slice(-1)) && after.route.auto === false,
+    `${v.toast} · ${after.route.wps.length} punkter · auto ${after.route.auto}`);
   await done(app);
 })();

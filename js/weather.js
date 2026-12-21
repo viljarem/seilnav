@@ -12,6 +12,9 @@ const MS_TO_KN = 1.943844;
 
 const cache = new Map();   // key -> {exp, series|null}
 const inflight = new Map();
+let rev = 0;               // øker hver gang lageret endres (se nearest)
+const put = (key, v) => { cache.set(key, v); rev++; };
+const FETCH_MS = 15000;    // en forespørsel som henger (dårlig dekning) avbrytes, så køen ikke stopper opp
 let active = 0;
 const queue = [];
 
@@ -27,7 +30,7 @@ function loadPersisted() {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
     const now = Date.now();
     // Utløpte varsler lastes også: de vises som «gammelt varsel» til et nytt er hentet
-    for (const [k, v] of Object.entries(raw)) if (v && now - (v.at || 0) < KEEP_MS) cache.set(k, v);
+    for (const [k, v] of Object.entries(raw)) if (v && now - (v.at || 0) < KEEP_MS) put(k, v);
     localStorage.removeItem('seilnav.met.v1');
   } catch { /* ignorer */ }
 }
@@ -85,8 +88,8 @@ function parseOcean(json) {
 /** Mislykket henting: behold forrige varsel (merket som gammelt), og prøv igjen om to minutter. */
 function failed(key) {
   const old = cache.get(key);
-  if (old && !old.failed && old.series) cache.set(key, { ...old, exp: Date.now() + 2 * 60e3, stale: true });
-  else cache.set(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true });
+  if (old && !old.failed && old.series) put(key, { ...old, exp: Date.now() + 2 * 60e3, stale: true });
+  else put(key, { exp: Date.now() + 2 * 60e3, series: null, failed: true });
 }
 
 /** Henter (eller gir fra lager) en tidsserie for et rutenettpunkt. kind = 'wind' | 'ocean'. */
@@ -100,24 +103,29 @@ export function ensure(kind, lat, lng) {
     ? `${MET}/locationforecast/2.0/complete?lat=${la}&lon=${lo}`
     : `${MET}/oceanforecast/2.0/complete?lat=${la}&lon=${lo}`;
   const p = schedule(async () => {
-    let r;
-    try { r = await fetch(url); }
-    catch (e) { failed(key); throw e; } // nettfeil
-    let series = null, ttl = 30 * 60e3;
-    if (r.ok) {
-      try { series = kind === 'wind' ? parseWind(await r.json()) : parseOcean(await r.json()); }
-      catch (e) { failed(key); throw e; } // avbrutt eller ugyldig svar
-      const exp = Date.parse(r.headers.get('Expires') || '');
-      if (exp > Date.now()) ttl = Math.max(10 * 60e3, exp - Date.now());
-    } else if (r.status === 422 || r.status === 400 || r.status === 404) {
-      ttl = 24 * 3600e3; // punktet ligger på land eller utenfor modellen
-    } else {
-      failed(key);
-      throw new Error('MET svarte ' + r.status);
-    }
-    cache.set(key, { exp: Date.now() + ttl, at: Date.now(), series });
-    persist();
-    return series;
+    // Tidsgrensen gjelder hele svaret (også lesingen av det)
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl && setTimeout(() => ctl.abort(), FETCH_MS);
+    try {
+      let r;
+      try { r = await fetch(url, ctl ? { signal: ctl.signal } : undefined); }
+      catch (e) { failed(key); throw e; } // nettfeil, eller ikke noe svar innen tidsgrensen
+      let series = null, ttl = 30 * 60e3;
+      if (r.ok) {
+        try { series = kind === 'wind' ? parseWind(await r.json()) : parseOcean(await r.json()); }
+        catch (e) { failed(key); throw e; } // avbrutt eller ugyldig svar
+        const exp = Date.parse(r.headers.get('Expires') || '');
+        if (exp > Date.now()) ttl = Math.max(10 * 60e3, exp - Date.now());
+      } else if (r.status === 422 || r.status === 400 || r.status === 404) {
+        ttl = 24 * 3600e3; // punktet ligger på land eller utenfor modellen
+      } else {
+        failed(key);
+        throw new Error('MET svarte ' + r.status);
+      }
+      put(key, { exp: Date.now() + ttl, at: Date.now(), series });
+      persist();
+      return series;
+    } finally { clearTimeout(timer); }
   }).finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
@@ -129,6 +137,37 @@ export function cached(kind, lat, lng) {
   if (!hit) return undefined;
   if (hit.exp < Date.now()) return hit.failed ? undefined : (ensure(kind, lat, lng).catch(() => {}), hit.series); // gammelt varsel vises mens nytt hentes
   return hit.series;
+}
+
+/** Som cached(), men en henting som mislyktes teller som «ikke hentet» (undefined) – ikke som «ingen data her» (null). */
+export function usable(kind, lat, lng) {
+  const s = cached(kind, lat, lng);
+  if (s !== null) return s;
+  const hit = cache.get(gridKey(kind, lat, lng));
+  return hit && hit.failed ? undefined : null;
+}
+
+/**
+ * Nærmeste punkt med lagret varsel, for steder der varselet ikke er hentet (typisk uten nett, utenfor ruten som ble planlagt).
+ * Gir { series, at, km } eller null når ingenting ligger innenfor maxKm.
+ */
+const nearMemo = new Map(); // «kind:lat:lng:maxKm» → { rev, hit }
+export function nearest(kind, lat, lng, maxKm) {
+  const la0 = snap(lat, GRID_LAT), ln0 = snap(lng, GRID_LNG);
+  const key = `${kind}:${la0.toFixed(2)}:${ln0.toFixed(2)}:${maxKm}`;
+  const memo = nearMemo.get(key);
+  if (memo && memo.rev === rev) return memo.hit;
+  const cosLat = Math.cos(la0 * Math.PI / 180), pre = kind + ':';
+  let hit = null, best = maxKm;
+  for (const [k, v] of cache) {
+    if (!v.series || !v.series.length || !k.startsWith(pre)) continue;
+    const [, la, ln] = k.split(':');
+    const km = Math.hypot((+la - la0) * 111.2, (+ln - ln0) * 111.2 * cosLat);
+    if (km < best) { best = km; hit = { series: v.series, at: v.at || null, km }; }
+  }
+  if (nearMemo.size > 2000) nearMemo.clear();
+  nearMemo.set(key, { rev, hit });
+  return hit;
 }
 
 /** Når varselet for punktet ble hentet (ms), eller null. Brukes til å vise at et varsel er gammelt. */

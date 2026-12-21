@@ -41,6 +41,19 @@ const { open, tick, view, text, check, done, sailTo } = require('./helpers.cjs')
   check('«Finn trygg rute» regner ut rute for en tegnet tur', !(await page.isHidden('#rt-pref')), (await text(page, '#br-status')) || st.slice(0, 80));
   await page.click('#sheet-route .close'); await tick(app, 200);
 
+  // En beregning som pågår, skal ikke legge resultatet sitt oppå en rute som åpnes i mellomtiden
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await tick(app, 400);
+  await page.click('.leaflet-popup-content [data-a=go]');   // «Seil hit»: beregningen starter …
+  await page.click('#rt-saved [data-load="0"]');            // … og før den er ferdig, åpnes den lagrede ruten
+  for (let i = 0; i < 16; i++) await tick(app, 250);
+  await page.waitForTimeout(2500);
+  for (let i = 0; i < 8; i++) await tick(app, 250);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('seilnav.route.current.v1')));
+  check('en beregning som pågår, overskriver ikke ruten som ble åpnet imens', kept.name === 'Prøvetur' && kept.auto === false && /Prøvetur/.test(await text(page, '#rt-title')) && !/Finner trygg rute/.test(await text(page, '#rt-summary')) && (await text(page, '#br-status')) === '',
+    `${kept.name} · ${kept.wps.length} punkter · «${await text(page, '#br-status')}»`);
+  await page.click('#sheet-route .close'); await tick(app, 200);
+
   console.log('Vær, kart og innstillinger');
   await page.click('#btn-wx'); await tick(app, 1200);
   const wx = await text(page, '#wx-body'), tide = await text(page, '#tide-body');

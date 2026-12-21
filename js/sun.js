@@ -15,7 +15,11 @@ const toMs = j => (j - 2440587.5) * 86400000;
  */
 export function sunTimes(date, lat, lng) {
   // Dagnummer for kl. 12 UTC på den lokale datoen
-  const n = Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) / 86400000 + 2440587.5 - J2000);
+  return solarDay(Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) / 86400000 + 2440587.5 - J2000), lat, lng);
+}
+
+/** Solens tider for soldøgnet med dagnummer n (dager siden 1. januar 2000 kl. 12 UTC). */
+function solarDay(n, lat, lng) {
   const js = n - lng / 360;                              // middelsoltid ved stedet (dager siden J2000)
   // Solens stilling ved et tidspunkt d (dager siden J2000): deklinasjon og tidsjevning
   const solar = d => {
@@ -55,10 +59,15 @@ export function sunTimes(date, lat, lng) {
 /** 'day' | 'twilight' | 'night' for et tidspunkt (ms eller Date) på et sted. */
 export function lightAt(t, lat, lng) {
   const d = new Date(+t);
-  const s = sunTimes(d, lat, lng);
-  if (s.up === 'always') return 'day';
-  if (s.up === 'normal' && d >= s.rise && d <= s.set) return 'day';
-  if (s.light === 'always') return 'twilight';
-  if (s.light === 'normal' && d >= s.dawn && d <= s.dusk) return 'twilight';
-  return 'night';
+  // Soldøgnet tidspunktet hører til, er det med middag (sola i sør) nærmest tidspunktet – ikke kalenderdatoen.
+  // Om sommeren varer tussmørket til over midnatt, og de første timene av døgnet hører da til kvelden før.
+  // Døgnet før og etter sjekkes også, for tidspunkter helt i skillet. Svaret er det samme uansett tidssone.
+  const n = Math.round(+d / 86400000 + 2440587.5 - J2000 + lng / 360);
+  let twilight = false;
+  for (const off of [0, -1, 1]) {
+    const s = solarDay(n + off, lat, lng);
+    if (s.up === 'normal' ? d >= s.rise && d <= s.set : s.up === 'always' && !off) return 'day';
+    if (s.light === 'normal' ? d >= s.dawn && d <= s.dusk : s.light === 'always' && !off) twilight = true;
+  }
+  return twilight ? 'twilight' : 'night';
 }

@@ -1,0 +1,119 @@
+// Et mannskap som gjør det appen sier, sekund for sekund: holder kursen i rådet, slår ved «Slå nå», holder kursen ved
+// «Fortsett på denne baugen», trykker «Ny rute herfra» når appen ber om en ny rute, og går ellers for motor mot
+// peilingen appen oppgir når den sier «seil etter sjøkartet».
+// Mannskapet ser ikke på sjøkartet. Går det på grunn, er det derfor appens råd som førte båten dit.
+//
+// To måter å styre på:
+//  - Vanlig: mannskapet holder kursen i rådet over grunn (styrer etter «Kurs (COG)» i appen). Med strøm følger
+//    farten over grunn av farten gjennom vannet og strømmen.
+//  - Kompass (opts.compass): mannskapet styrer tallet i rådet på kompasset. Strøm og avdrift flytter da båten til
+//    siden for kursen, og mannskapet retter opp når appen sier «styr N° mer til styrbord/babord». Under kryss seiler
+//    det etter vinden (styrekursen appen regner med for baugen), slik en seiler gjør.
+import { gps, tick, move, view, shallow } from './env.mjs';
+import { bearing, distanceNm, angleDiff } from '../../js/nav.js';
+import { leeway } from '../../js/polar.js';
+
+const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+/** Hva slags råd dette er (uten tallene) – brukes til å se om rådet vipper fram og tilbake. */
+export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'nå' : /^Fortsett/.test(m) ? 'fortsett' : /^Trangt/.test(m) ? 'trangt' : /^Grunt i veien/.test(m) ? 'grunt i veien'
+  : /^Nær/.test(m) ? 'nær' : /^Grunt her/.test(m) ? 'grunt her' : /^Ingen vind/.test(m) ? 'ingen vind' : m ? 'annet: ' + m : '';
+
+/**
+ * Seiler fra `from` til appen ikke har mer å si. opts:
+ *  kn (fart gjennom vannet, standard 5,1), maxSecs, verbose, each(v, out) kalles hvert sekund med det appen viser,
+ *  noise: tilfeldig tall-funksjon → GPS med støy (posisjon ±3 m, kurs ±4°, fart ±0,3 kn), og et slag koster tid og fart.
+ *  current: { to, kn } → strømmen flytter båten.
+ *  compass: styr tallet i rådet på kompasset (se over). wind: { dir } = vinden der båten er (for avdrift),
+ *           lee: avdrift i forhold til det appen regner med (standard 1,25), motor: ingen avdrift.
+ * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, alerts, tight, hints, toasts, log, hist }.
+ */
+export async function follow(t, from, opts = {}) {
+  const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, log: [], hist: [], kinds: [] };
+  let rerouted = -999;
+  const kn = opts.kn || 5.1, rnd = opts.noise || null;
+  const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.707; };
+  let cog = opts.cog0 ?? null, last = '', lastMain = null, lastKind = null, slow = 0;
+  let hdg = null, trim = 0, trimmed = -999; // kompass: kursen som styres, og det mannskapet har lagt til etter hint fra appen
+  while (out.secs < (opts.maxSecs || 6000)) {
+    const w = view();
+    if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
+    if (!w.main) { out.end = out.toasts.some(x => /Fremme/.test(x)) ? 'fremme' : 'uten råd'; break; }
+    if (/^Nær målet/.test(w.main)) { out.end = 'nær målet'; break; }
+    // Appen ber om en ny rute herfra: mannskapet trykker på knappen (høyst én gang i minuttet) og venter til ruten er klar
+    if (/lag en ny rute herfra/i.test(w.sub) && out.secs - rerouted >= 60) {
+      rerouted = out.secs; out.reroutes++;
+      t.rerouteFromHere();
+      for (let i = 0; i < 400 && t.trip.busy; i++) await tick(t, 250);
+      if (opts.verbose) console.log(`     [${out.secs} s] «Ny rute herfra» → ${t.route.wps.length} punkter`);
+      continue;
+    }
+    let speed = kn, byWind = false, power = !!opts.motor;
+    const m = /styr (\d+)°/i.exec(w.main);
+    if (m) {
+      const adv = +m[1];
+      if (cog == null || turn(adv, cog) > 8) out.boards++;
+      if (rnd && cog != null && turn(adv, cog) > 60) slow = 12; // et slag tar tid
+      if (cog == null || turn(adv, cog) > 15) trim = 0;         // ny kurs: det som var lagt til, gjelder ikke lenger
+      cog = adv;
+      if (opts.compass) {
+        // Under kryss seiler mannskapet etter vinden: styrekursen appen regner med for baugen som vises
+        const a = t.assist, near = x => x != null && turn(x, adv) <= 3;
+        const board = a && a.mode === 'tack' ? (near(a.steer ?? a.cog) ? a : a.other && near(a.other.cog) ? a.other : null)
+          : a && a.mode === 'direct' && a.lastBoard && near(a.steer ?? a.btw) ? a : null; // siste baug inn mot punktet seiles også etter vinden
+        byWind = !!board;
+        if (board) { hdg = board.heading; trim = 0; } else {
+          // Appen sier at båten ikke holder kursen: mannskapet retter opp, og venter så litt for å se hva det gir
+          const h = /styr (\d+)° mer til (styrbord|babord)/.exec(w.sub);
+          if (h && out.secs - trimmed >= 6) { trim += (h[2] === 'styrbord' ? 1 : -1) * +h[1]; trimmed = out.secs; out.hints++; }
+          hdg = (adv + trim + 360) % 360;
+        }
+      }
+    } else if (/^Fortsett på denne baugen/.test(w.main) && cog != null) { byWind = true; /* hold kursen */ } else {
+      // «Trangt» eller «Grunt i veien»: ingen kurs å seile. Da går mannskapet for motor mot peilingen appen oppgir.
+      const e = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub), pk = /Peiling pkt \d+(\d{3})°/.exec(w.instr);
+      const brg = e ? +e[1] : pk ? +pk[1] : null;
+      if (brg == null) { out.end = 'uten råd: ' + w.main; break; }
+      out.tight++; cog = brg; hdg = brg; trim = 0; speed = 4; power = true;
+    }
+    if (/mer til (styrbord|babord)/.test(w.sub)) out.hintSecs++;
+    if (slow > 0) { slow--; speed *= 0.6; }
+    // Ett sekund
+    const was = out.pos;
+    let sog = speed, over = cog;
+    if (opts.compass) {
+      // Båten går dit baugen peker, flyttet bort fra vinden med avdriften, og strømmen flytter den i tillegg
+      let thru = hdg ?? cog;
+      if (!power && opts.wind) { const rel = angleDiff(thru, opts.wind.dir); thru += (rel > 0 ? -1 : 1) * leeway(rel) * (opts.lee ?? 1.25); }
+      out.pos = move(out.pos, thru, speed / 3600);
+      if (opts.current) out.pos = move(out.pos, opts.current.to, opts.current.kn / 3600);
+      sog = distanceNm(was, out.pos) * 3600; over = bearing(was, out.pos);
+    } else {
+      // Mannskapet holder kursen over grunn. Med strøm må baugen peke opp mot den, og farten over grunn blir en annen.
+      if (opts.current) {
+        const rel = (opts.current.to - cog) * Math.PI / 180, along = opts.current.kn * Math.cos(rel), across = opts.current.kn * Math.sin(rel);
+        sog = Math.max(0.3, Math.sqrt(Math.max(0, speed * speed - across * across)) + along);
+      }
+      out.pos = move(out.pos, cog, sog / 3600);
+    }
+    if (rnd) {
+      const p = move(out.pos, rnd() * 360, Math.abs(gauss()) * 3 / 1852);
+      gps(p.lat, p.lng, { kn: Math.max(0, sog + gauss() * 0.3), cog: (over + gauss() * 4 + 360) % 360, acc: 5 + rnd() * 6 });
+    } else gps(out.pos.lat, out.pos.lng, { kn: sog, cog: over });
+    await tick(t, 1000);
+    out.secs++;
+    const v = view();
+    if (v.alert) out.alerts++;
+    if (out.secs % 3 === 0 && await shallow(out.pos)) {
+      out.aground++;
+      if (out.agroundAt.length < 4) out.agroundAt.push({ s: out.secs, lat: +out.pos.lat.toFixed(5), lng: +out.pos.lng.toFixed(5), main: v.main, sub: v.sub, alert: v.alert });
+    }
+    const line = `${v.main} | ${v.sub}${v.note ? ' | MERKNAD: ' + v.note : ''}${v.alert ? ' | VARSEL: ' + v.alert : ''}`;
+    const shownCog = opts.compass ? `${Math.round(hdg ?? cog)}° på kompasset${byWind ? ' (etter vinden)' : trim ? ` (${trim > 0 ? '+' : ''}${trim})` : ''}` : `${cog}°`;
+    if (line.replace(/\d+/g, '#') !== last.replace(/\d+/g, '#')) { last = line; out.log.push(`[${out.secs} s, ${shownCog}] ${line}`); if (opts.verbose) console.log(`     [${out.secs} s, ${shownCog}] ${line}`); }
+    if (v.main !== lastMain) { out.hist.push({ s: out.secs, main: v.main, sub: v.sub }); lastMain = v.main; }
+    const k = kind(v.main);
+    if (k !== lastKind) { out.kinds.push({ s: out.secs, k, main: v.main, sub: v.sub }); lastKind = k; }
+    if (opts.each) await opts.each(v, out);
+  }
+  return out;
+}
