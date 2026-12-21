@@ -1,0 +1,110 @@
+// Slagplan underveis: baugene båten skal seile herfra til neste punkt når den må krysse (eller lense med jibber).
+//
+// Sikksakken i planleggingen (tackPlan i sailing.js) starter i forrige punkt og vet ikke hvor båten er. Planen her starter
+// der båten skal slå neste gang, og følger de samme reglene som rådene: en baug varer til laylinen, til kanten av korridoren
+// rundt ruten, eller til en sikkerhetsavstand før land og grunt vann – og ender bare der neste baug er fri.
+// Reglene ligger her, så rådene (applyAhead og lookAhead i app.js) og planen i kartet alltid bruker de samme tallene.
+
+import { distanceNm, bearing, crossTrack } from './nav.js';
+
+const RAD = Math.PI / 180;
+
+export const EXIT_NM = 0.12;                 // så mye fritt vann (ca. 220 m) må det være på neste baug for at det er verdt å slå dit
+export const EXIT_AT = [1, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125]; // punkter langs baugen (andel av det som gjenstår) der neste baug sjekkes
+export const HOLD_NM = 0.3;                  // ved laylinen: er neste baug stengt innen så langt (ca. 550 m), er det ikke verdt å slå ennå
+/** Så mye fritt vann trengs på neste baug: aldri mer enn det som gjenstår å seile på den (punktet kan ligge nær land). */
+export const exitNeed = nextNm => Math.min(EXIT_NM, Math.max(0, nextNm - 0.03));
+/** … og når det er laylinen som avslutter baugen: neste baug skal kunne seiles et godt stykke mot punktet. */
+export const layNeed = (nextNm, reach) => Math.min(HOLD_NM, Math.max(0, nextNm - reach));
+
+/**
+ * Under kryss: hvor langt baugen A skal seiles, og hvor lang neste baug (B) blir.
+ * Baugen ender ved laylinen – eller før, ved kanten av korridoren rundt rutelinjen (edge = {W, legBrg, xte}). Ruten er
+ * sjekket mot grunner langs linjen, og sikksakken i kartet er tegnet i samme korridor: seiler båten hver baug helt til
+ * laylinen, havner den fort en nautisk mil fra ruten, i farvann ingen har sjekket.
+ * hA og hB er timer til laylinen på A, og timer på B etterpå. Gir { plan, next } i nm og edge = true når kanten kommer først.
+ */
+export function boardPlan(edge, A, hA, B, hB) {
+  const lay = A.sog * hA, full = B.sog * hB, e = edge;
+  // Siste baug inn mot punktet (bare en stubb igjen på den andre): da gjelder laylinen
+  if (!e || hB * 3600 < 60) return { plan: lay, next: full, edge: false };
+  const side = c => Math.sin((c - e.legBrg) * RAD); // sideveis fart per nm seilt, + = mot styrbord for linjen
+  const sA = side(A.cog), sB = side(B.cog);
+  const toEdge = Math.abs(sA) < 0.05 ? Infinity : Math.max(0, (sA > 0 ? e.W - e.xte : e.W + e.xte) / Math.abs(sA));
+  if (toEdge >= lay) return { plan: lay, next: full, edge: false };
+  return { plan: toEdge, next: Math.min(full, Math.abs(sB) < 0.05 ? Infinity : 2 * e.W / Math.abs(sB)), edge: true };
+}
+
+/** Punktet `nm` nautiske mil fra p i retning `cog`. */
+const ahead = (p, cog, nm) => ({ lat: p.lat + nm * Math.cos(cog * RAD) / 60, lng: p.lng + nm * Math.sin(cog * RAD) / (60 * Math.cos(p.lat * RAD)) });
+
+/** Så langt må det seiles på kurs X og så på kurs Y for å komme fra p til `to` (nm, negativt = punktet ligger på feil side). */
+export function split(p, to, X, Y) {
+  const e = (to.lng - p.lng) * 60 * Math.cos((p.lat + to.lat) / 2 * RAD), n = (to.lat - p.lat) * 60;
+  const xe = Math.sin(X * RAD), xn = Math.cos(X * RAD), ye = Math.sin(Y * RAD), yn = Math.cos(Y * RAD);
+  const det = xe * yn - xn * ye;
+  return Math.abs(det) < 1e-6 ? { x: Infinity, y: Infinity } : { x: (e * yn - n * ye) / det, y: (xe * n - xn * e) / det };
+}
+
+const STUB_NM = 0.02;      // mindre enn dette (ca. 40 m) igjen på den andre baugen: kursen går i praksis rett mot punktet
+const SHORTEST_NM = 0.03;  // blir en baug kortere enn dette (ca. 55 m), er det for trangt til å lage en plan
+const BEYOND_NM = 0.5;     // er neste baug stengt ved laylinen, letes det så langt forbi den etter et sted der den er fri
+
+/**
+ * Baugene fra der båten slår (from) til punktet (to).
+ *  first, second  de to baugene, {cog, sog}: `first` seiles først fra `from`
+ *  leg            {a, b, W}: etappen og halv bredde på korridoren rundt den (null = ingen korridor)
+ *  safe, reach    sikkerhetsavstand til land, og så nær punktet må båten (nm)
+ *  cast(origin, rays)  → løfte om svar på stråler mot dybdedataene (én per stråle), eller null når de ikke lar seg lese
+ * Gir { path: punktene etter `from` (der båten slår, og til slutt punktet), complete: planen når helt fram, blind }.
+ * Uten dybdedata lages planen uten hensyn til land (blind) – det samme gjelder rådene, som sier fra om det.
+ */
+export async function beatPlan({ from, to, first, second, leg = null, safe = 0.03, reach = 0.05, cast, max = 14 }) {
+  const path = [];
+  let p = from, X = first, Y = second, blind = false;
+  const look = async (origin, rays) => { const r = await cast(origin, rays); if (!r) blind = true; return r || rays.map(() => ({ nm: null })); };
+  const result = complete => ({ path, complete, blind });
+  for (let n = 0; n < max; n++) {
+    const dist = distanceNm(p, to);
+    if (dist <= reach) return result(true);
+    const { x, y } = split(p, to, X.cog, Y.cog);
+    if (y <= STUB_NM) {
+      if (x <= 0) return result(false);
+      // Siste baug: rett mot punktet. De siste meterne kan gå inn mot land (havn og brygge).
+      const [r] = await look(p, [{ origin: p, brg: bearing(p, to), maxNm: Math.max(0.02, dist - Math.max(reach, 0.04)), fan: 0 }]);
+      if (r.nm != null || r.inside) return result(false);
+      path.push(to);
+      return result(true);
+    }
+    if (x <= STUB_NM) return result(false);
+    const e = leg && { W: leg.W, legBrg: bearing(leg.a, leg.b), xte: crossTrack(leg.a, leg.b, p).xteNm };
+    const b = boardPlan(e, X, x / X.sog, Y, y / Y.sog);
+    const [r] = await look(p, [{ origin: p, brg: X.cog, maxNm: b.plan + 0.1, fan: 0.05 }]);
+    if (r.inside) return result(false);
+    const room = r.nm == null ? Infinity : Math.max(0, r.nm - safe), land = room < b.plan;
+    let nm = Math.min(room, b.plan);
+    const need = land ? exitNeed(b.next) : layNeed(b.next, reach);
+    if (need >= 0.02 && nm > 0) {
+      const open = async at => {
+        const rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05 })));
+        return at.filter((d, i) => rs[i].nm == null && !rs[i].inside);
+      };
+      const here = await open(EXIT_AT.map(f => nm * f));
+      if (here.length) nm = Math.max(...here);
+      else if (land) return result(false);
+      else {
+        // Stengt langs hele baugen: fortsett forbi laylinen til neste baug er fri
+        const far = Math.min(BEYOND_NM, room - nm), at = [];
+        for (let d = 0.04; d <= far; d += 0.04) at.push(nm + d);
+        const later = at.length ? await open(at) : [];
+        if (!later.length) return result(false);
+        nm = Math.min(...later);
+      }
+    }
+    if (nm < SHORTEST_NM) return result(false);
+    p = ahead(p, X.cog, nm);
+    path.push(p);
+    [X, Y] = [Y, X];
+  }
+  return result(false);
+}

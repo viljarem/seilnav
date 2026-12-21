@@ -101,7 +101,8 @@ const chain = () => {
 };
 export const map = {
   _center: { lat: 59.84, lng: 5.56 }, _zoom: 13, on() { return map; },
-  setView(c, z) { map._center = { lat: c[0], lng: c[1] }; if (z != null) map._zoom = z; return map; },
+  setView(c, z) { map._center = Array.isArray(c) ? { lat: c[0], lng: c[1] } : { lat: c.lat, lng: c.lng }; if (z != null) map._zoom = z; return map; },
+  project(ll) { const [lat, lng] = Array.isArray(ll) ? ll : [ll.lat, ll.lng]; return { x: lng * 1000, y: -lat * 2000 }; }, unproject(p) { return { lat: -p[1] / 2000, lng: p[0] / 1000 }; },
   getCenter() { return { ...map._center }; }, getZoom() { return map._zoom; }, setZoom(z) { map._zoom = z; return map; },
   getSize() { return { x: 390, y: 500 }; },
   getBounds() { const c = map._center; return { getNorth: () => c.lat + 0.03, getSouth: () => c.lat - 0.03, getEast: () => c.lng + 0.05, getWest: () => c.lng - 0.05 }; },
@@ -207,7 +208,7 @@ export const __t = {
   get assist() { return assist; }, get ahead() { return ahead; }, get nav() { return nav; }, set nav(v) { nav = v; },
   get route() { return route; }, set route(v) { route = v; }, get settings() { return settings; }, get trip() { return trip; },
   get tackInfo() { return tackInfo; }, get mob() { return mob; }, get bestDep() { return bestDep; }, get simCache() { return simCache; },
-  get tight() { return tight; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; },
+  get boards() { return boards; }, get tight() { return tight; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; },
 };
 `;
   tmpDir = await mkdtemp(path.join(os.tmpdir(), 'seilnav-sim-'));

@@ -61,12 +61,16 @@
   <!-- Knappene her byttes aldri ut mens appen kjører (bare teksten oppdateres), så et trykk aldri bommer -->
   <div id="assist" hidden>
     <button type="button" id="assist-toggle" class="assist-main" aria-expanded="false">
-      <span class="assist-head"><b id="as-main"></b><span class="tag" id="as-tag"></span></span>
-      <span class="assist-sub" id="as-sub"></span>
-      <span class="assist-note" id="as-note" hidden></span>
-      <span class="assist-why" id="as-why"></span>
+      <span class="assist-flow">
+        <span class="assist-fig" id="as-fig" hidden></span>
+        <span class="assist-head"><b id="as-main"></b><span class="tag" id="as-tag"></span></span>
+        <span class="assist-sub" id="as-sub"></span>
+        <span class="assist-note" id="as-note" hidden></span>
+        <span class="assist-coach" id="as-coach" hidden></span>
+        <span class="assist-why" id="as-why"></span>
+      </span>
     </button>
-    <div class="assist-actions" id="as-quick" hidden><button type="button" data-act="reroute">Ny rute herfra</button></div>
+    <div class="assist-actions" id="as-quick" hidden><button type="button" data-act="usewind" id="as-usewind" hidden></button><button type="button" data-act="reroute" id="as-reroute" hidden>Ny rute herfra</button></div>
     <div id="as-more" hidden>
       <ul class="assist-explain" id="as-explain"></ul>
       <div class="windfix">
@@ -74,7 +78,7 @@
         <div class="wf-row"><button type="button" data-wf="dir" data-d="-10" aria-label="Vinden kommer 10 grader lenger mot venstre">−10°</button><b id="as-wfdir"></b><button type="button" data-wf="dir" data-d="10" aria-label="Vinden kommer 10 grader lenger mot høyre">+10°</button></div>
         <div class="wf-row"><button type="button" data-wf="ms" data-d="-1" aria-label="1 meter per sekund mindre vind">−1</button><b id="as-wfms"></b><button type="button" data-wf="ms" data-d="1" aria-label="1 meter per sekund mer vind">+1</button></div>
       </div>
-      <div class="assist-actions"><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
+      <div class="assist-actions"><button type="button" data-act="learn" id="as-learn"></button><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
     </div>
   </div>
 </div>
@@ -171,7 +175,7 @@
     <fieldset class="choices" id="base-choices"><legend>Bakgrunnskart</legend></fieldset>
     <label class="check"><input type="checkbox" id="ov-osm-seamarks"> OpenSeaMap-symboler oppå kartet</label>
     <label class="check"><input type="checkbox" id="set-seamarks"> Trykkbare sjømerker og fyr</label>
-    <label class="check"><input type="checkbox" id="set-tacks"> Vis slag på kryss-etapper (stiplet blå sikksakk)</label>
+    <label class="check"><input type="checkbox" id="set-tacks"> Vis slagene videre framover (stiplet blå strek)</label>
     <label class="check"><input type="checkbox" id="set-shoal"> Varsle når kursen går mot land eller grunt vann</label>
     <p class="hint" id="seamark-status">Zoom inn for å hente sjømerker.</p>
     <div class="actions">
@@ -221,6 +225,7 @@
       <label><input type="radio" name="theme" value="dark"> Mørkt</label>
       <label><input type="radio" name="theme" value="night"> Nattlys (rødt)</label>
     </fieldset>
+    <label class="check"><input type="checkbox" id="st-coach"> Vis trimråd og steg for steg mens du seiler</label>
     <label class="check"><input type="checkbox" id="st-hit"> Vis ringer rundt trykkbare sjømerker</label>
     <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på hele tiden (ellers bare under navigasjon)</label>
     <h3>Hjemmehavn</h3>

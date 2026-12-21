@@ -223,7 +223,8 @@ test('trangt farvann: råd som ikke sender båten mot land', () => {
   assert.match(headline(a).sub, /Slå om ca\. 6 min \(land i veien senere\)/);
   assert.ok(explain(a, S).some(t => /Seiler du helt til laylinen, går neste baug rett i grunt vann eller land/.test(t)));
   a.landHours = 3 / 3600;
-  assert.match(headline(a).sub, /Slå mens neste baug er fri/);
+  assert.match(headline(a).main, /^Slå nå – styr/);
+  assert.match(headline(a).sub, /Lenger framme er neste baug stengt/);
   a.pocket = false; a.hoursA = 5 / 3600;
   // Begge baug stengt: ingen kurs, men en peiling langs rutelinjen
   a.cornered = true;
@@ -322,7 +323,7 @@ test('kryss holder seg i en korridor rundt ruten', () => {
   a.edgeHours = (NOW_LAY_S - 5) / 3600;
   assert.equal(tackDue(a), true);
   assert.match(headline(a).main, /^Slå nå – styr /);
-  assert.equal(headline(a).sub, 'Du er 0,48 nm fra rutelinjen – slå tilbake mot ruten');
+  assert.equal(headline(a).sub, 'Tilbake mot rutelinjen (0,48 nm unna)');
   // Rett etter et slag kommer ikke et nytt «Slå nå» ved kanten
   a.fresh = true;
   assert.equal(tackDue(a), false);
@@ -345,12 +346,12 @@ test('sporholding: rådet peker inn mot rutelinjen når båten ligger til siden 
   d.track = { cog: 85, corr: -5, heading: 83, sog: 6, bs: 6, twa: 83, side: 'port', label: 'slør', pt: A, nm: 0.12, xte: 20 / 1852, say: true };
   d.steer = 85;
   assert.equal(headline(d).main, 'Styr 085°');
-  assert.match(headline(d).sub, /Rutelinjen ligger 20 m til babord$/);
+  assert.match(headline(d).sub, /^Ventet fart \d,\d kn · Rutelinjen ligger 20 m til babord$/);
   assert.ok(headline(d).plain);
   assert.ok(explain(d, S).some(t => /Du ligger 20 m til styrbord for rutelinjen\. Ruten er sjekket mot grunner langs linjen, så kursen i rådet \(085°\) går inn mot den igjen – ikke rett mot punktet \(090°\)/.test(t)));
   // Ligger kursen nesten rett mot punktet, sier underteksten det vanlige
   d.track = { ...d.track, cog: 89, corr: -1, xte: 4 / 1852, say: false }; d.steer = 89;
-  assert.match(headline(d).sub, /kn mot målet$/);
+  assert.match(headline(d).sub, /^Ventet fart \d,\d kn$/);
   assert.ok(!explain(d, S).some(t => /for rutelinjen/.test(t)));
   // Styrehintet går foran, og måles mot kursen rådet viser
   d.off = 6;
@@ -378,7 +379,7 @@ test('siste baug etter et kryss heter det samme på begge sider av laylinen', ()
   d.lastBoard = true;
   const h = headline(d);
   assert.match(h.main, /^Styr 0\d\d°$/);
-  assert.match(h.sub, /VMG \d,\d kn · Siste baug – ved punktet om ca\. \d+ min$/);
+  assert.match(h.sub, /^Siste baug – ved punktet om ca\. \d+ min$/);
   assert.equal(h.tag, 'babord halse');
   // «under 1 min» blir stående når appen har sagt det (a.under), selv om tiden hopper litt over
   d.dist = 0.09; d.under = true;
