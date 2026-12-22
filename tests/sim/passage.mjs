@@ -1,13 +1,13 @@
 // Én tilfeldig seilas i Sunnhordland: «Seil hit» mellom to tilfeldige steder på sjøen, i tilfeldig vind,
 // med et mannskap som følger rådene sekund for sekund (se crew.mjs). Skriver én linje JSON med resultatet.
-// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [--down] [--turns] [--drill] [-v]
+// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift[=grader] [--usewind]] [--wide] [--down] [--turns] [--drill] [-v]
 //   --noise    GPS med støy, og slag som koster tid og fart
 //   --turns    et slag tar 12 sekunder og koster fart, og kursen svinger gjennom vinden imens (ellers er båten straks på neste baug)
 //   --motor    turen går for motor
 //   --current  strøm på 0,3–0,8 m/s (0,6–1,6 kn) i tilfeldig retning, som også flytter båten
 //   --compass  mannskapet styrer tallet i rådet på kompasset (strøm og avdrift setter båten til siden),
 //              og retter opp når appen sier «styr N° mer til styrbord/babord»
-//   --shift    vinden kommer 20° fra siden av det varselet sier, så båten kommer ikke så høyt som rådet på den ene baugen
+//   --shift    vinden kommer 20° (--shift=40: 40°) fra siden av det varselet sier, så båten kommer ikke så høyt som rådet på den ene baugen
 //   --wide     mannskapet seiler for lavt: ikke nærmere enn 60° fra vinden på noen av baugene
 //   --down     vinden kommer omtrent bakfra hele turen (som regel med flere jibber)
 //   --usewind  mannskapet trykker «Bruk vind fra …» når appen foreslår det (sammen med --shift)
@@ -35,7 +35,8 @@ async function water() {
   throw new Error('fant ikke åpent vann');
 }
 
-const shift = arg('--shift') ? (stream(seedNo * 7919 + 13)() < 0.5 ? -20 : 20) : 0; // egen tallrekke, så turen er den samme med og uten
+const turned = process.argv.map(a => /^--shift(?:=(\d+))?$/.exec(a)).find(Boolean);
+const shift = turned ? (stream(seedNo * 7919 + 13)() < 0.5 ? -1 : 1) * +(turned[1] || 20) : 0; // egen tallrekke, så turen er den samme med og uten
 let windDir = Math.floor(rnd() * 360);
 const windMs = 4 + Math.round(rnd() * 6), offDown = windDir / 360 * 50 - 25; // (--down: inntil 25° fra rett bakfra)
 const current = arg('--current') ? { to: Math.floor(rnd() * 360), ms: 0.3 + rnd() * 0.5 } : null;

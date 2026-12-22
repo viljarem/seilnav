@@ -234,7 +234,7 @@ Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte rutebe
 | `--turns` | et slag tar tid og koster fart, i stedet for å være gjort på et øyeblikk |
 | `--current` | strøm som setter båten |
 | `--compass` | mannskapet styrer tallet i rådet på kompasset, og får mer avdrift enn appen regner med |
-| `--shift` | vinden er dreid 20° fra varselet (`--usewind`: mannskapet trykker «Bruk vind fra …» når appen foreslår det) |
+| `--shift` | vinden er dreid 20° fra varselet, eller for eksempel 40° med `--shift=40` (`--usewind`: mannskapet trykker «Bruk vind fra …» når appen foreslår det) |
 | `--wide` | mannskapet seiler for lavt på begge baugene |
 | `--motor` | turen går for motor |
 | `--down` | vinden kommer bakfra på det meste av turen, så det blir mange jibber |

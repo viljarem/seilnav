@@ -1,5 +1,5 @@
 // Mange tilfeldige seilaser etter hverandre (se passage.mjs), med oppsummering. Hver seilas kjøres i sin egen prosess.
-// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [--down] [--turns] [--drill] [-j antall samtidig] [--save=fil]
+// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [--shift[=grader] [--usewind]] [--wide] [--down] [--turns] [--drill] [-j antall samtidig] [--save=fil]
 //        --save=fil skriver én linje JSON per seilas til filen (til feilsøking)
 // Uten tall kjøres frø 1–120 (ca. tre minutter). Avslutter med feil hvis en båt som fulgte rådene gikk på grunn,
 // et råd vippet fram og tilbake (uten støy), en jibb kom uten varsel, teksten inneholdt regnefeil, eller appen kastet en feil.
