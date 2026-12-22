@@ -448,7 +448,7 @@ async function planTacks(p, a, b, inn, last) {
     if (!r || !r.complete) return null;
     const q = { ...p, path: [a, ...r.path], count: r.path.length - 1, tight: false };
     if (boardNm(q) < (p.maneuver === 'jibbe' ? MIN_GYBE_NM : MIN_BOARD_NM)) return null;
-    const c = r.blind ? null : await checkRoute(q.path, routeCfg('fast'), { clearM: Math.min(settings.bufferM, 40), skipM: 90 }).catch(() => null);
+    const c = r.blind ? null : await checkRoute(q.path, routeCfg('fast'), { clearM: 0, skipM: 90 }).catch(() => null); // (strålene har alt holdt avstand)
     return !c || !c.ok || c.legs.every(l => l.state === 'ok') ? q : null;
   };
   const one = await plan(an, an.other), two = one && (inn || one.count < 2) ? null : await plan(an.other, an);
