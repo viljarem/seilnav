@@ -643,6 +643,15 @@ test('stråler: land på tvers av fjorden, fritt langs den, og ingen data utenfo
   assert.ok(out.rays[0].nodata);
 });
 
+test('stråler: klaring til siden, bare så langt ut som det er bedt om', async () => {
+  // Fra en simulert tur: kursen er fri, men går langs kanten av en grunne som begynner 0,2 nm framme
+  const ray = x => ({ brg: 358, maxNm: 0.5, fan: 0, ...x });
+  const r = await ask({ type: 'rays', origin: { lat: 59.81336, lng: 5.76058 }, minDepth: 2.25, rays: [ray({}), ray({ pad: 1 }), ray({ pad: 1, padTo: 0.1 }), ray({ pad: 1, padTo: 0.45 })] });
+  const [line, wide, near, far] = r.rays.map(x => x.nm);
+  assert.deepEqual([line, near], [null, null]);
+  assert.ok(wide > 0.15 && wide < 0.25 && far === wide, `${wide} og ${far} nm`);
+});
+
 // ---------- Lagring på enheten (service worker) ----------
 test('sw.js: versjonsmerket stemmer med filene', async () => {
   const { version, current } = await computeStamp();

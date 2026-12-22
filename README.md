@@ -105,7 +105,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 ## Trinn 8: lær å seile
 
 **Slagene underveis**
-- Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, med rundt 25 m fritt vann til hver side (unntatt helt inne ved punktet), og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
+- Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, med rundt 25 m fritt vann til hver side (unntatt de siste 90 meterne når baugen går rett inn til punktet), og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
 - Sikksakken før avreise regnes ut på samme måte som rådene underveis: antall slag og stedene de kommer, er det appen kommer til å be om. Rådet starter på den samme baugen.
 - Etter et slag går det minst et halvt minutt før det neste, når det er plass til det, så to om bord rekker å gjøre seg ferdige. Grunt vann og land går foran.
 - Få, lange slag: ligger laylinen like utenfor korridoren rundt ruten, seiles baugen helt dit (inntil halvannen bredde), i stedet for å slå ved kanten og én gang til rett før punktet. Det gjelder bare når siste baug inn til punktet er sjekket og fri.
@@ -210,7 +210,7 @@ npm run stamp        # node tools/stamp.mjs – kjør etter siste endring, før 
 ### Tester
 
 ```sh
-npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas (Node 20+)
+npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas, og fire simulerte turer der rådene en gang gikk galt (Node 20+)
 node tests/e2e/coach.cjs       # nettleser: slagplanen i kartet, seilfiguren, manøver steg for steg, vind rettet av båten, tur fra land
 node tests/e2e/learn.cjs       # nettleser: seilskolen og øvelsene
 node tests/e2e/drill.cjs       # nettleser: prøveseilasen – fra skolen, fra turen, uten trykk, telefonen på farten, MOB

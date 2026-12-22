@@ -7,7 +7,7 @@ import { ensure, cached, usable, nearest, fetchedAt, freezeWeather, windAt, ocea
 import { tides, levelNow } from './tide.js';
 import { nowMs, setClock } from './clock.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnFor, clearTack, turnWord, hardGybe, MAX_TWA, RUN_LEG_NM, NOW_LAND_S } from './sailing.js';
-import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad } from './beat.js';
+import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad, boardRay, END_NM } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
 import { guessWind, heldCourse, confirms, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
@@ -1615,9 +1615,10 @@ function lookAhead() {
     out.planNm = bp.plan; out.nextNm = bp.next;
     out.reach = reachNm(nav.idx, true);
     if (out.gybing && a.dist < RUN_LEG_NM) add('straight', { brg: a.btw, maxNm: Math.max(0.03, a.dist - 0.04), fan: 0, pad: 1 });
-    // Et kort slag for å få litt mer klaring like før punktet er verre enn å seile inn til det
-    const side = out.recPad = out.gybing ? BOARD_PAD : boardPad(out.nextNm, a.lastSaid);
-    add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05, pad: side });
+    // Fritt vann til siden hele veien – helt inne ved punktet bare når baugen passerer det et stykke unna (se boardPad)
+    out.recPad = out.gybing ? BOARD_PAD : boardPad(out.nextNm, a.lastSaid);
+    const side = out.gybing ? { pad: BOARD_PAD } : boardRay(out.planNm, out.nextNm, a.lastSaid);
+    add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05, ...side });
     // Forbi kanten av korridoren går baugen bare når siste baug inn mot punktet er fri (først med god klaring, se OVER)
     if (bp.past) {
       const [lat, lng] = project(fix, A.cog, bp.plan), s = toLay[A.side];
@@ -1626,7 +1627,7 @@ function lookAhead() {
     // Holder båten en litt annen kurs enn den beregnede (mer avdrift, vinden dreier, den som styrer): se også langs den.
     // Én grad er nok til at en grunne som ligger like ved siden av kursen i rådet, ligger rett forut på den båten holder.
     const held = a.keptTack ? heldCourse(boat.samples, boat.ts, 20000, board.t) : null, off = held ? Math.abs(angleDiff(held.cog, a.cog)) : 0;
-    if (off >= 0.5 && off < HELD_MAX) { out.heldCog = held.cog; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05, pad: side }); }
+    if (off >= 0.5 && off < HELD_MAX) { out.heldCog = held.cog; out.heldSide = a.side; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05, ...side }); }
     add('alt', { brg: out.altCog, maxNm: Math.min(3, out.nextNm + 0.1), fan: 0.05, pad: BOARD_PAD });
     // Blir det for trangt til å krysse: er veien tilbake til rutelinjen fri? (på skrå framover, og korteste vei)
     if (a.foot) {
@@ -1850,14 +1851,18 @@ function applyAhead(a) {
       let nm = !id ? null : r[id].inside ? 0 : r[id].nm == null ? Infinity : Math.max(0, r[id].nm - moved - safe);
       // Seiler båten denne baugen, gjelder også det som ligger forut på kursen den faktisk holder (se lookAhead).
       // Kursen er jevnet ut: med kursen for ett enkelt sekund ville stedet båten skal slå, hoppet med hver bølge.
-      if (mine && nm != null && a.keptTack && r.held && r.held.nm != null && Math.abs(angleDiff(r.heldCog, cog)) < HELD_MAX)
+      // (Målingen hører til baugen den ble gjort på. Med vinden bakfra er det bare 40° mellom dem, og rett etter en jibb for en
+      // grunne lå den samme grunnen ellers «forut» på den nye baugen også.)
+      if (mine && nm != null && a.keptTack && r.held && r.heldSide === a.side && r.held.nm != null && Math.abs(angleDiff(r.heldCog, cog)) < HELD_MAX)
         nm = Math.min(nm, Math.max(0, r.held.nm - moved - safe));
       return nm;
     };
     const look = () => {
-      const p = boardPlan(a.edge, a, a.hoursA, a.other, a.hoursB), next = p.next, pad = gybing(a) ? BOARD_PAD : boardPad(next, a.lastSaid);
-      return { mine: room(a.cog, true, pad), other: room(a.other.cog), plan: p.plan, next, need: exitNeed(next), pad,
-        tol: next < 0.03 || pad < BOARD_PAD ? reachNm(nav.idx, true) : 0 }; // siste baug: punktet regnes som nådd litt før
+      const p = boardPlan(a.edge, a, a.hoursA, a.other, a.hoursB), next = p.next, gybe = gybing(a), pad = gybe ? BOARD_PAD : boardPad(next, a.lastSaid);
+      // Siste baug: punktet regnes som nådd litt før (det kan ligge inne ved land) når baugen går rett inn til det. Det samme
+      // ved målet, og med vinden bakfra: der er det ikke verdt to jibber til for å passere punktet på den andre siden.
+      const tol = pad < BOARD_PAD ? END_NM : next < 0.03 && (gybe || nav.idx >= route.wps.length - 1) ? Infinity : 0;
+      return { mine: room(a.cog, true, pad), other: room(a.other.cog), plan: p.plan, next, need: exitNeed(next), pad, tol: Math.min(tol, reachNm(nav.idx, true)) };
     };
     const swap = () => { swapBoards(a); setEdge(); return look(); };
     let s = look();
@@ -1998,9 +2003,11 @@ function applyAhead(a) {
   }
   // Er et slag eller en jibb så vidt gjort ferdig, venter den neste litt når det er god plass på baugen båten holder (som under
   // kryss, se a.fresh). Punktet ligger bare friere av det.
-  const left = halse.side && halse.side !== a.side && given.side === halse.side && given.idx === nav.idx ? MIN_BOARD_MS - (now - halse.since) : 0;
+  // Kursen å holde imens er den rådet sist ga på baugen, eller den det ba om i svingen hit.
+  const on = o => o.side === halse.side && o.idx === nav.idx, keep = on(given) ? given.course : on(asked) ? asked.to : null;
+  const left = halse.side && halse.side !== a.side && keep != null ? MIN_BOARD_MS - (now - halse.since) : 0;
   if (a.mode === 'direct' && a.turn && a.shut === false && !a.cornered && !a.blocked && left > 0
-    && r.cog && !r.cog.inside && (r.cog.nm == null || Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 > 1.5)) Object.assign(a, { shut: 'fresh', waitS: left / 1000, keep: given.course });
+    && r.cog && !r.cog.inside && (r.cog.nm == null || Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 > 1.5)) Object.assign(a, { shut: 'fresh', waitS: left / 1000, keep });
   if (needsTurnRay(a) && !a.shut && turnRay(a)) turnOpen = { idx: nav.idx, from: turnGiven() ? turnOpen.from : now, t: now };
 }
 
@@ -2029,7 +2036,7 @@ function hazardAhead() {
   const mins = nm / boat.sog * 60;
   // Under kryss på anbefalt baug sier assistenten allerede når det er tid for å slå
   // (også når båten ligger et stykke fra kursen i rådet, så lenge rådet regner med kursen den holder, se lookAhead)
-  const tacking = nav.active && assist && assist.mode === 'tack' && Math.abs(angleDiff(boat.cog, assist.cog)) < (r.heldCog != null && assist.keptTack ? HELD_MAX : 20);
+  const tacking = nav.active && assist && assist.mode === 'tack' && Math.abs(angleDiff(boat.cog, assist.cog)) < (r.heldCog != null && r.heldSide === assist.side && assist.keptTack ? HELD_MAX : 20);
   // … men fortsetter båten inn mot land etter «Slå nå», kommer varselet likevel
   return { nm, mins, at: hit.at, kind: hit.kind, show: !harbour(hit.at) && r.steady && mins <= (tacking ? 0.65 : 3) };
 }
@@ -2065,7 +2072,7 @@ function remind(text) {
 // ---------- Seilassistent: panel og linjer i kartet ----------
 let assistLayer, assistOpen = false;
 let latch = null; // sist rådet var «slå nå» / «jibb nå»: { hl, idx, t }
-let asked = { side: null, to: null, from: 0, t: 0 }; // svingen rådet sist ba om: halsen og kursen den fører til, og når det kom og sist gjaldt
+let asked = { idx: -1, side: null, to: null, from: 0, t: 0 }; // svingen rådet sist ba om: etappen, halsen og kursen den fører til, og når det kom og sist gjaldt
 const OFF_ROUTE_NM = 0.25;
 const hm = t => new Date(t).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 /** Når noe skjedde: «kl. 14:05» i dag, ellers «i går kl. 22:10» eller «lørdag kl. 22:10». */
@@ -2099,7 +2106,7 @@ function renderAssist() {
   const wait = latch && latch.hl.turn === 'jibbe' ? (hardGybe(a.wind) ? 40000 : 20000) : 8000;
   if (hl.turnTo != null) {
     latch = { hl, idx: nav.idx, t: now };
-    asked = { side: hl.side, to: hl.turnTo, from: asked.side === hl.side && now - asked.t < 30000 ? asked.from : now, t: now };
+    asked = { idx: nav.idx, side: hl.side, to: hl.turnTo, from: asked.side === hl.side && now - asked.t < 30000 ? asked.from : now, t: now };
   }
   else if (latch && latch.idx === nav.idx && now - latch.t < wait && (hl.plain || turning) && boat.cog != null && !over()) hl = latch.hl;
   else latch = null;

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { distanceNm, bearing, angleDiff, crossTrack, fmtDeg } from '../js/nav.js';
 import { analyze, headline, explain, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
-import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, boardPad } from '../js/beat.js';
+import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, END_NM, boardPad, boardRay } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
 import { renderSchool, PART_IDS } from '../js/school.js';
@@ -80,7 +80,10 @@ test('slagplan: baugene skal ha fritt vann også til sidene, unntatt helt inne v
   const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, cast: async (o, rays) => { seen.push(...rays.filter(x => x.fan > 0)); return rays.map(() => ({ nm: null })); } });
   assert.ok(r.complete && seen.length >= 2);
   assert.ok(seen.every(x => x.pad === BOARD_PAD) && BOARD_PAD >= 1, 'minst én rute (25 m) til hver side');
-  assert.deepEqual([boardPad(0.5), boardPad(0.02), boardPad(0.04), boardPad(0.04, true)], [BOARD_PAD, 0, BOARD_PAD, 0]);
+  // Går siste baug praktisk talt rett inn til punktet, kreves klaringen til de siste 90 meterne. Ellers hele veien
+  assert.deepEqual([boardPad(0.5), boardPad(0.01), boardPad(0.015), boardPad(0.015, true)], [BOARD_PAD, 0, BOARD_PAD, 0]);
+  assert.deepEqual(boardRay(0.8, 0.03), { pad: BOARD_PAD });
+  assert.deepEqual(boardRay(0.8, 0.005), { pad: BOARD_PAD, padTo: 0.8 - END_NM });
 });
 
 test('slagplan med land på begge sider: hver baug stopper før land', async () => {
@@ -220,6 +223,9 @@ test('forrige slag er så vidt ferdig: hold baugen litt til, og gjør klar', () 
   assert.equal(c.kind, 'klar'); assert.equal(c.fig.side, 'port');
   assert.match(explain(wait, S).join(' '), /Hold kursen litt til.*Så slår du/);
   assert.equal(coach({ ...direct, shut: true }, headline({ ...direct, shut: true })), null, 'stengt av land: ingen forberedelse');
+  // Avdriften på den nye kursen hører til etter svingen. Ellers ble det «baugen må peke 316° for å holde 052°»
+  const set = { ...direct, heading: 316 }, says = shut => /baugen må peke/.test(explain({ ...set, shut, steer: shut ? 52 : 312 }, S).join(' '));
+  assert.deepEqual([says(false), says('fresh'), says(true)], [true, false, false]);
 });
 
 test('vikeplikt i forklaringen: babord halse viker for styrbord', () => {

@@ -504,8 +504,9 @@ async function check(msg) {
 
 /**
  * Stråler fra en posisjon: hvor langt er det til land eller for grunt vann i hver retning?
- * rays: [{brg, maxNm, fan, pad, origin}] – fan er vifteåpning (bredde per lengde) for usikker kurs, 0 = ren linje.
- * pad er fast sikkerhetsbredde i ruter (25 m) på hver side, regnet fra 0,03 nm ut (så det båten ligger inntil, ikke teller).
+ * rays: [{brg, maxNm, fan, pad, padTo, origin}] – fan er vifteåpning (bredde per lengde) for usikker kurs, 0 = ren linje.
+ * pad er fast sikkerhetsbredde i ruter (25 m) på hver side, regnet fra 0,03 nm ut (så det båten ligger inntil, ikke teller)
+ * og til padTo nm ut (uten padTo: hele veien).
  * origin er valgfri: strålen starter da derfra i stedet for fra msg.origin.
  * Svar per stråle: {nm, kind: 'land'|'shallow', dm, at} eller {nm: null} (fritt), ev. med nodata/inside.
  */
@@ -538,7 +539,7 @@ async function rays(msg) {
       const d = i * step;
       const lat = o.lat + d * cb / 60, lng = o.lng + d * sb / (60 * cosLat);
       const fx = (lng - M.lon0) / M.dlon, fy = (M.lat1 - lat) / M.dlat;
-      const w = (r.fan ? Math.round(d * r.fan / cellNm) : 0) + (r.pad && d >= 0.03 ? r.pad : 0);
+      const w = (r.fan ? Math.round(d * r.fan / cellNm) : 0) + (r.pad && d >= 0.03 && !(d > r.padTo) ? r.pad : 0);
       let hit = -1;
       for (let k = -w; k <= w && hit < 0; k++) {
         const v = at(Math.floor(fx + k * cb), Math.floor(fy + k * sb));

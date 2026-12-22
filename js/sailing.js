@@ -361,6 +361,7 @@ export function explain(a, s, opts = {}) {
   }
   // Kursen i rådet er kurs over grunn. Strøm og avdrift gjør at baugen må peke et annet sted – og båten viser selv hvor mye.
   const setNote = () => {
+    if (a.shut) return; // rådet er å holde kursen litt til: avdriften på den neste kursen hører til etter svingen
     const t = a.track || a;
     // Sporholding: kursen er lagt inn mot rutelinjen
     if (a.track && Math.abs(a.track.corr) >= 2) out.push(`Du ligger ${fmtOff(Math.abs(a.track.xte))} til ${a.track.xte > 0 ? 'styrbord' : 'babord'} for rutelinjen. Ruten er sjekket mot grunner langs linjen, så kursen i rådet (${crs(a)}) går inn mot den igjen – ikke rett mot punktet (${fmtDeg(a.btw)}).`);
