@@ -71,7 +71,8 @@ const BEYOND_NM = 0.5;     // er neste baug stengt ved laylinen, letes det så l
 export async function beatPlan({ from, to, first, second, leg = null, safe = 0.03, reach = 0.05, cast, max = 14 }) {
   const path = [];
   let p = from, X = first, Y = second, blind = false;
-  const look = async (origin, rays) => { const r = await cast(origin, rays); if (!r) blind = true; return r || rays.map(() => ({ nm: null })); };
+  // (Svarer ikke dybdedataene, spørres det ikke igjen i denne planen: hvert forsøk kan ta mange sekunder.)
+  const look = async (origin, rays) => { const r = blind ? null : await cast(origin, rays); if (!r) blind = true; return r || rays.map(() => ({ nm: null })); };
   const result = complete => ({ path, complete, blind });
   for (let n = 0; n < max; n++) {
     const dist = distanceNm(p, to);

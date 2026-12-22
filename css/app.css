@@ -441,7 +441,8 @@ details.part[open] > summary b { color: var(--accent); }
 .figbox { background: var(--btn); border-radius: 14px; margin: 8px 0; overflow: hidden; }
 .figbox svg { display: block; width: 100%; height: auto; }
 .figbox.round { width: 100%; aspect-ratio: 1; border-radius: 50%; margin: 0; touch-action: none; cursor: grab; }
-#beat .figbox { width: min(100%, 54vh); margin: 8px auto; }
+/* Så høy at knappene under synes uten å bla (resten av kapitlet tar ca. 360 px) */
+#beat .figbox { width: max(180px, min(100%, 384px, 100vh - 360px)); width: max(180px, min(100%, 384px, 100dvh - 360px)); margin: 8px auto; }
 .figbox.round svg, .figbox svg * { pointer-events: none; }
 .figbox.round.bang { background: var(--danger); }
 .frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }

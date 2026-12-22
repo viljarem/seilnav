@@ -112,5 +112,28 @@ const VIEW = { lat: DEST.lat, lng: DEST.lng, zoom: 13 };
   for (let i = 0; i < 40 && !/slag/.test(line); i++) { await tick(app, 250); line = await text(page, '#rt-summary'); }
   await tick(app, 1500); line = await text(page, '#rt-summary');
   check('teller slagene på etappen før, og ingen på den korte', /ca\. 3 slag/.test(line), line.slice(-80));
-  await done(app); // (melder også feil i nettleseren)
+  await done(app, true); // (melder også feil i nettleseren)
+
+  // ---------- Dybdedataene svarer ikke (dårlig dekning, og de er ikke lagret på enheten ennå) ----------
+  console.log('Slagene når dybdedataene henger');
+  app = await open({ clock: true, view: { ...mid2, zoom: 13 }, wind: { dir: 10, ms: 7, gust: 9 } });
+  ({ page } = app);
+  let hangs = true;
+  const stuck = [];
+  await page.route('**/data/depth/f/**', r => (hangs ? void stuck.push(r) : r.continue()));
+  await page.evaluate(w => localStorage.setItem('seilnav.route.current.v1', JSON.stringify({ name: '', wps: w, speed: 5.5, mode: 'sail', pref: 'fast', auto: false, departure: null, from: null, to: null, fromName: '' })),
+    [START, mid2, { lat: 59.8885, lng: 5.5440 }]);
+  await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell')); await tick(app, 500);
+  await app.gps(START.lat, START.lng, { kn: 0 }); await tick(app, 600);
+  await page.click('#btn-route');
+  const count = async () => (await text(page, '#rt-summary')).match(/ca\. \d+ slag/)?.[0];
+  for (let s = 0; s < 13; s++) await tick(app, 1000);
+  const unread = await count();
+  check('uten svar vises slagene likevel, etter ett forsøk', unread && stuck.length >= 1, unread);
+  hangs = false;
+  for (const r of stuck) await r.abort('timedout').catch(() => {});
+  let read = unread, s = 0;
+  for (; s < 60 && read === unread; s++) { await tick(app, 1000); read = await count(); }
+  check('… og de regnes ut på nytt, mot land og grunner, når dataene svarer', read && read !== unread, `${unread} → ${read} etter ${s} s`);
+  await done(app);
 })();

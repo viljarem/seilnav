@@ -85,8 +85,10 @@ test('slagplan med land på begge sider: hver baug stopper før land', async () 
 });
 
 test('slagplan uten dybdedata: lages likevel, og sier at den er blind', async () => {
-  const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg: { a: A, b: NORTH, W: 0.4 }, cast: async () => null });
+  let asked = 0;
+  const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg: { a: A, b: NORTH, W: 0.4 }, cast: async () => { asked++; return null; } });
   assert.ok(r.complete && r.blind);
+  assert.equal(asked, 1, 'spør bare én gang når dataene ikke svarer (hvert forsøk kan ta mange sekunder)');
   checkZigzag(A, r.path, PORT, STB, NORTH);
 });
 

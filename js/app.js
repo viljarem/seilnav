@@ -397,6 +397,7 @@ async function updateTacks() {
   const info = [];
   // Kursen og halsen båten kommer til hver etappe med: der fortsetter den på samme baug
   let inn = (boat.sog ?? 0) > 2 && boat.cog != null && distanceNm(boat.pos, wps[0]) < 0.15 ? { cog: boat.cog, side: halse.side } : null;
+  let unread = false; // dybdedataene svarer ikke: resten av slagene tegnes uten å vente på dem
   for (let k = 0; k < legs.length; k++) {
     let p = legs[k].tack;
     if (!p) {
@@ -404,9 +405,9 @@ async function updateTacks() {
       inn = { cog, side: legs[k].label === 'motor' || !w ? null : clearTack(cog, w.dir) || (inn && inn.side) };
       info.push(null); continue;
     }
-    const q = await planTacks(p, wps[k], wps[k + 1], inn, k === legs.length - 1);
+    const q = await planTacks(p, wps[k], wps[k + 1], inn, k === legs.length - 1, unread);
     if (run !== tackRun) return;
-    if (q) { inn = arriving(q); info.push(q); continue; }
+    if (q) { unread = unread || q.unread; inn = arriving(q); info.push(q); continue; }
     // Krymp korridoren til sikksakken ikke går over land eller grunner (der vi har dybdedata).
     // Går ikke det for hele etappen, prøves den delen som er åpen: ofte er det bare trangt først eller til slutt.
     let tight = false;
@@ -432,27 +433,29 @@ async function updateTacks() {
   if (run !== tackRun) return;
   tackInfo = info;
   drawTacks(info);
+  if (unread) { clearTimeout(tackTimer); tackTimer = setTimeout(updateTacks, 30000); } // … og sjekkes mot dem når de svarer
   if (openId === 'sheet-route') renderRoute();
 }
 /**
  * Slagene på etappen a → b, regnet ut som rådene underveis (beatPlan): sikksakken før avreise er da den båten blir bedt om å
  * seile. inn = kursen og halsen båten kommer til etappen med. Er den null, begynner turen her, og båten starter på den baugen
  * som gir færrest slag. Gir null når det er for trangt til at planen når helt fram: da prøves smalere sikksakk (se updateTacks).
+ * unread: dybdedataene svarte ikke for en tidligere etappe. Slagene lages da uten dem, og merkes med det samme.
  */
-async function planTacks(p, a, b, inn, last) {
-  const an = analyze(a, b, p.an.wind, p.an.cur, sailCfg(), inn && inn.cog, null, inn && inn.side), blind = !covered(a) && !covered(b);
+async function planTacks(p, a, b, inn, last, unread) {
+  const an = analyze(a, b, p.an.wind, p.an.cur, sailCfg(), inn && inn.cog, null, inn && inn.side), sea = covered(a) || covered(b), blind = unread || !sea;
   if (an.mode !== 'tack') return null;
   const plan = async (first, second) => {
     const r = await beatPlan({ from: a, to: b, first, second, leg: { a, b, W: p.halfW }, safe: safeNm(), reach: last ? settings.arrivalRadius : 0.01, max: 40,
       cast: (origin, rays) => (blind ? null : rayCast(origin, rays, minDepth(), RAY_WAIT_MS).then(x => (x && x.ok ? x.rays : null))) }).catch(() => null);
     if (!r || !r.complete) return null;
     // (Er etappen kortere enn sirkelen der punktet regnes som nådd, trengs det ingen bauger, og planen er tom.)
-    const path = [a, ...(r.path.length ? r.path : [b])], q = { ...p, path, count: path.length - 2, tight: false };
+    const path = [a, ...(r.path.length ? r.path : [b])], q = { ...p, path, count: path.length - 2, tight: false, unread: sea && r.blind };
     if (q.count && boardNm(q) < (p.maneuver === 'jibbe' ? MIN_GYBE_NM : MIN_BOARD_NM)) return null;
     const c = r.blind ? null : await checkRoute(q.path, routeCfg('fast'), { clearM: 0, skipM: 90 }).catch(() => null); // (strålene har alt holdt avstand)
     return !c || !c.ok || c.legs.every(l => l.state === 'ok') ? q : null;
   };
-  const one = await plan(an, an.other), two = one && (inn || one.count < 2) ? null : await plan(an.other, an);
+  const one = await plan(an, an.other), two = one && (inn || one.count < 2 || one.unread) ? null : await plan(an.other, an);
   return one && two ? (two.count < one.count ? two : one) : one || two;
 }
 /** Kursen og halsen båten kommer fram med etter slagene i p. */
