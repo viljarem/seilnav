@@ -83,6 +83,8 @@ export function beyond([own, ...next], plan, safe) {
 }
 /** Fritt vann (nm) langs en stråle: Infinity når den ikke traff noe. */
 export const freeNm = r => (r.inside ? 0 : r.nm ?? Infinity);
+/** Er neste baug fri så langt det trengs (need)? Strålen går inntil en halv rute lenger enn den skal: et treff der regnes som stengt. */
+export const isOpen = (free, need) => free > need + 0.007;
 
 /**
  * Baugene fra der båten slår (from) til punktet (to).
@@ -125,7 +127,7 @@ export async function beatPlan({ from, to, first, second, leg = null, safe = 0.0
     const need = land ? exitNeed(b.next) : layNeed(b.next, reach);
     if (need >= 0.02 && nm > 0) {
       const at = EXIT_AT.map(f => nm * f), rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05, pad: BOARD_PAD })));
-      const open = n => at.filter((d, i) => freeNm(rs[i]) >= n);
+      const open = n => at.filter((d, i) => isOpen(freeNm(rs[i]), n));
       let here = open(need), past = null;
       if (!here.length && !land) {
         // Stengt langs hele baugen: fortsett forbi laylinen til neste baug er fri, om det er plass til det

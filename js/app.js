@@ -7,7 +7,7 @@ import { ensure, cached, usable, nearest, fetchedAt, freezeWeather, windAt, ocea
 import { tides, levelNow } from './tide.js';
 import { nowMs, setClock } from './clock.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnFor, clearTack, turnWord, hardGybe, MAX_TWA, RUN_LEG_NM, NOW_LAND_S } from './sailing.js';
-import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad, boardRay, END_NM, beyond, beyondRays, freeNm } from './beat.js';
+import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad, boardRay, END_NM, beyond, beyondRays, freeNm, isOpen } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
 import { guessWind, heldCourse, confirms, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
@@ -1704,7 +1704,7 @@ function lookAhead() {
       return rayCast(out.pos, pts.map(nm => { const [lat, lng] = project(out.pos, out.recCog, nm); return { origin: { lat, lng }, brg: out.altCog, maxNm: need, fan: 0.05, pad: BOARD_PAD }; }), minDepth(), RAY_WAIT_MS)
         .then(r2 => {
           if (!r2 || !r2.ok) return finish();
-          const free = r2.rays.map(freeNm), exits = n => pts.map((nm, i) => ({ nm, open: free[i] >= n }));
+          const free = r2.rays.map(freeNm), exits = n => pts.map((nm, i) => ({ nm, open: isOpen(free[i], n) }));
           out.exits = exits(need);
           if (land || out.exits.some(e => e.open)) return finish();
           // Stengt langs hele baugen: blir neste baug fri et stykke forbi laylinen (eller kanten), eller ender denne baugen i en blindgate?

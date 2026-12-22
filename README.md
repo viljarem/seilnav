@@ -211,7 +211,7 @@ npm run stamp        # node tools/stamp.mjs – kjør etter siste endring, før 
 ### Tester
 
 ```sh
-npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas, og sju simulerte turer der rådene en gang gikk galt (Node 20+)
+npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas, og åtte simulerte turer der rådene en gang gikk galt (Node 20+)
 node tests/e2e/coach.cjs       # nettleser: slagplanen i kartet, seilfiguren, manøver steg for steg, vind rettet av båten, tur fra land
 node tests/e2e/learn.cjs       # nettleser: seilskolen og øvelsene
 node tests/e2e/drill.cjs       # nettleser: prøveseilasen – fra skolen, fra turen, uten trykk, telefonen på farten, MOB
