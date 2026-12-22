@@ -2,7 +2,7 @@
 // Henter ekte kartblad fra Kartverket (noen titalls), så denne trenger nett og kjøres ved behov:
 //   node tests/e2e/offline.cjs
 const fs = require('fs'), path = require('path');
-const { open, text, check, done } = require('./helpers.cjs');
+const { open, ready, view, text, check, done, menu } = require('./helpers.cjs');
 
 const DEPTH_FILES = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/depth/index.json'), 'utf8')).tiles.length * 2;
 const depthStored = page => page.evaluate(async () => (await (await caches.open('seilnav-depth-v1')).keys()).length);
@@ -22,14 +22,13 @@ const shown = page => page.evaluate(() => [...document.querySelectorAll('img.lea
   await page.waitForFunction(() => navigator.serviceWorker.controller != null, null, { timeout: 20000 }).catch(() => {});
   check('service workeren styrer siden', await page.evaluate(() => !!navigator.serviceWorker.controller));
   // Kartbladene som ble hentet før service workeren tok over, hentes på nytt ved å laste siden en gang til
-  await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'));
+  await page.reload(); await ready(page);
   await page.waitForTimeout(4000);
   let t = await tiles(page);
   check('kartblad du ser på lagres', t.n > 5 && t.at > Date.now() - 60000 && /image/.test(t.type), JSON.stringify(t));
 
   // Lagre sjøkart for turen
-  await page.click('#btn-route'); await page.waitForTimeout(300);
-  await page.click('#rt-details summary');
+  await menu(app, '#btn-route');
   await page.locator('#rt-offline').scrollIntoViewIfNeeded();
   await page.click('#rt-offline');
   await page.waitForFunction(() => /er lagret|Lagret \d+ av/.test(document.querySelector('#rt-offline-status').textContent), null, { timeout: 120000 });
@@ -41,7 +40,7 @@ const shown = page => page.evaluate(() => [...document.querySelectorAll('img.lea
   // Vent til dybdedataene er lagret (starter 20 s etter oppstart). De ligger i et eget lager som overlever nye versjoner.
   for (let i = 0; i < 60 && await depthStored(page) < DEPTH_FILES; i++) await page.waitForTimeout(2000);
   check('dybdedataene er lagret for bruk uten nett', await depthStored(page) === DEPTH_FILES, `${await depthStored(page)} av ${DEPTH_FILES} filer`);
-  await page.click('#btn-settings'); await page.waitForTimeout(600);
+  await menu(app, '#btn-settings'); await page.waitForTimeout(400);
   const st = await text(page, '#st-offline');
   check('Innstillinger sier at dybdedataene ligger på enheten', /Dybdedataene for Vestlandet ligger på enheten/.test(st), st);
   const ver = await text(page, '#app-version');
@@ -51,17 +50,16 @@ const shown = page => page.evaluate(() => [...document.querySelectorAll('img.lea
   // Uten nett: appen starter, kartet vises, og ruten kan sjekkes mot dybdedata
   await ctx.setOffline(true);
   app.state.met = 'down';
-  await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'), null, { timeout: 15000 });
+  await page.reload(); const up = await ready(page).then(() => true, () => false);
   await page.waitForTimeout(3000);
-  check('appen starter uten nett', /Fart/.test(await text(page, '#instr-grid')));
+  check('appen starter uten nett, og turen vises', up && /framme \d\d:\d\d/.test(await text(page, '#rt-summary')), await text(page, '#rt-summary'));
   const n = await shown(page);
   check('sjøkartet vises uten nett', n >= 4, `${n} kartblad vist`);
   await app.gps(A.lat, A.lng, { kn: 0 }); await page.waitForTimeout(500);
   await page.evaluate(() => document.querySelector('.leaflet-control-zoom-in').click()); await page.waitForTimeout(2500);
   check('kan zoome inn langs ruten uten nett', await shown(page) >= 4, `${await shown(page)} kartblad vist på zoom 15`);
-  const wind = await text(page, '#instr-grid');
-  check('varselet som var hentet, brukes uten nett', /010°/.test(wind), wind);
-  await page.click('#btn-route'); await page.waitForTimeout(300);
+  const { wind } = await view(page);
+  check('varselet som var hentet, brukes uten nett', wind.dir === 10 && wind.ms === 7, JSON.stringify(wind));
   await page.click('#rt-nav'); await page.waitForTimeout(6000);
   const assist = await text(page, '#assist');
   check('seilassistenten virker uten nett', /Styr \d+°/.test(assist), assist.slice(0, 120));

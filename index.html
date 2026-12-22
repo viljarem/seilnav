@@ -30,7 +30,7 @@
 
 <!--
   Alt nederst står i ett kort, på samme sted hele tiden: trykk på kartet → Seil eller Motor → Start → kursen du skal styre.
-  «Mer» ligger alltid nederst til høyre i kortet, og har resten. Varselet om grunt vann ligger over kortet.
+  «Mer» ligger nederst til høyre i kortet, og har resten. Varselet om grunt vann ligger over kortet.
   Knappene her byttes aldri ut mens appen kjører (bare teksten oppdateres), så et trykk aldri bommer.
 -->
 <div id="dock">
@@ -43,7 +43,7 @@
 
     <!-- Et sted er valgt i kartet -->
     <div id="card-pick" hidden>
-      <div class="c-head"><p><b id="pick-name"></b><span id="pick-sub"></span></p><button class="close" type="button" id="pick-x" aria-label="Fjern merket i kartet">×</button></div>
+      <div class="c-head"><p><b id="pick-name"></b><span id="pick-sub" role="status"></span></p><button class="close" type="button" id="pick-x" aria-label="Fjern merket i kartet">×</button></div>
       <div class="c-go"><button type="button" class="primary" data-go="sail">Seil</button><button type="button" class="primary" data-go="motor">Motor</button></div>
     </div>
 

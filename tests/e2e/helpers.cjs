@@ -39,6 +39,7 @@ ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" tim
  *  met: 'ok' | 'down' (MET svarer ikke) | 'hang' (forespørslene blir hengende, som med dårlig dekning), device: Playwright-enhet (standard iPhone 13), realTiles: hent ekte kartblad
  *  sw: true = service workeren kjører (kartblad hentes da på ordentlig; bruk sammen med realTiles)
  *  time: 'ÅÅÅÅ-MM-DDTtt:mm:ss+02:00' = klokka i appen settes til dette tidspunktet (og kan spoles)
+ *  marks: sjømerker slik Overpass gir dem (ellers ingen)
  *  fresh: true = kartet er ikke rørt ennå: ved den første posisjonen viser det båten
  *  clock: true = klokka i nettleseren kan spoles (sail() går da ca. 20 ganger raskere enn virkeligheten)
  * Gir {browser, page, errs, gps(lat, lng, {kn, cog, acc}), state: {met}} – gps() sender en posisjon til appen.
@@ -65,7 +66,7 @@ async function open(opts = {}) {
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', expires: new Date(Date.now() + 30 * 60e3).toUTCString() }, body: JSON.stringify(body) });
   });
   await ctx.route(/vannstand\.kartverket\.no|api\.sehavniva\.no/, route => route.fulfill({ status: 200, contentType: 'text/xml', headers: { 'access-control-allow-origin': '*' }, body: TIDE }));
-  await ctx.route(/overpass/, route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"elements":[]}' }));
+  await ctx.route(/overpass/, route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ elements: opts.marks || [] }) }));
   if (!opts.realTiles) {
     await ctx.route(/cache\.kartverket\.no|tiles\.openseamap\.org|tile\.openstreetmap\.org/, route => { state.tileCalls++; route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG }); });
   }
@@ -91,13 +92,19 @@ async function open(opts = {}) {
   }, { view: opts.view || { lat: 59.84, lng: 5.56, zoom: 12 }, storage: opts.storage });
   if (opts.clock || opts.time) await page.clock.install({ time: new Date(base) });
   await page.goto(BASE + (opts.query || ''));
-  // Klar når kortet nederst sier noe (tomt kart, en tur, navigasjon eller MOB)
-  await page.waitForFunction(() => { const e = id => document.getElementById(id); return !!e('card-main').textContent || !e('card-trip').hidden || !e('mobbar').hidden; }, null, { timeout: 15000 });
+  await ready(page);
   // Kartet er flyttet for hånd (til opts.view): da flytter ikke appen det til båten når den første posisjonen kommer
   if (!opts.fresh) await page.evaluate(() => document.getElementById('map').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
   const gps = (lat, lng, o) => page.evaluate(([la, ln, oo]) => window.__gps(la, ln, oo), [lat, lng, o || {}]);
   return { browser, ctx, page, errs, gps, state, clock: !!(opts.clock || opts.time) };
 }
+
+/** Venter til appen er i gang: kortet nederst sier noe (tomt kart, en tur, navigasjon, MOB eller en øvelse). */
+const ready = page => page.waitForFunction(() => {
+  const e = id => document.getElementById(id), shown = id => !!e(id) && !e(id).hidden;
+  if (!e('card')) return !!document.querySelector('#instr-grid .cell'); // utgavene før kortet kom (update.cjs starter i den som ligger ute)
+  return !!e('card-main').textContent || ['card-trip', 'mobbar', 'drillbar'].some(shown);
+}, null, { timeout: 15000 });
 
 /** Lar det gå `ms` i appen. Med spolbar klokke går det på et øyeblikk, ellers ventes det på ordentlig. */
 async function tick(app, ms = 1000) {
@@ -123,6 +130,7 @@ async function sail(app, from, cog, kn, seconds, each) {
 /**
  * Det som står på skjermen: rådet (main, sub, note, og halsen i tag, som ellers står i forklaringen), varselet, MOB, beskjeden øverst,
  * teksten nederst i kortet (foot, foot2), og tallene i den: sog, cog, eta («15:40»), rest (nm), og vinden øverst: { dir, ms, text }.
+ * leg er nummeret på punktet båten er på vei mot (0 = det første i ruten).
  */
 async function view(page) {
   return page.evaluate(() => {
@@ -131,7 +139,7 @@ async function view(page) {
     const foot = t('#card-main'), foot2 = t('#card-sub'), wind = /Vind fra (\d+)° \(\S+\), (\d+) m\/s/.exec(e('#btn-wind').getAttribute('aria-label') || '');
     return { main: t('#as-main'), tag: t('#as-main') ? tidy(e('#as-tag').textContent) : '', sub: t('#as-sub'), note: t('#as-note'),
       alert: t('#alert'), mob: t('#mobbar'), gps: tidy(e('#gps-text').textContent), toast: t('#toast'), foot, foot2,
-      sog: num((/([\d,]+) kn/.exec(foot) || [])[1]), cog: num((/Nå (\d+)°/.exec(foot) || [])[1]), eta: (/Framme .*?(\d\d:\d\d)/.exec(foot2) || [])[1] || '', rest: num((/([\d,]+) nm/.exec(foot2) || [])[1]),
+      sog: num((/([\d,]+) kn/.exec(foot) || [])[1]), cog: num((/Nå (\d+)°/.exec(foot) || [])[1]), leg: (JSON.parse(localStorage.getItem('seilnav.nav.v1')) || {}).idx, eta: (/Framme .*?(\d\d:\d\d)/.exec(foot2) || [])[1] || '', rest: num((/([\d,]+) nm/.exec(foot2) || [])[1]),
       wind: { dir: wind ? +wind[1] : null, ms: wind ? +wind[2] : null, text: t('#btn-wind') } };
   });
 }
@@ -161,18 +169,26 @@ async function menu(app, sel) {
   if (sel) { await app.page.click(sel); await tick(app, 300); }
 }
 
+/** Åpner «Om turen», gir det fn gir, og lukker arket igjen. */
+async function about(app, fn) {
+  await menu(app, '#btn-route');
+  const r = await fn(app.page);
+  await app.page.click('#sheet-route .close'); await tick(app, 300);
+  return r;
+}
+
 /**
  * Et mannskap som gjør det appen sier, fra posisjonen `from` og til appen ikke har mer å si:
  * styrer anbefalt kurs, slår ved «Slå nå», holder kursen ved «Fortsett på denne baugen», og går for motor langs
  * rutelinjen når appen sier at det er for trangt til å krysse.
  * opts: verbose (skriv rådene), maxBoards, shallow(pos) → true når posisjonen ligger på for grunt vann.
- * Gir {end: 'fremme' | 'nær målet' | 'uten råd' | 'for mange baug', pos, boards, toasts, secs, aground, alerts, etaDrift, tight, eta0, log}.
+ * Gir {end: 'fremme' | 'nær målet' | 'uten råd' | 'for mange baug', pos, boards, toasts, legs (punktene båten har vært på vei mot), secs, aground, alerts, etaDrift, tight, eta0, log}.
  */
 async function follow(app, from, opts = {}) {
   const { page } = app;
   const mins = s => { const m = /(\d\d):(\d\d)/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : NaN; };
   const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
-  const out = { end: 'for mange baug', pos: { ...from }, boards: [], toasts: [], secs: 0, aground: 0, alerts: 0, etaDrift: 0, tight: 0, eta0: null, log: [] };
+  const out = { end: 'for mange baug', pos: { ...from }, boards: [], toasts: [], legs: [], secs: 0, aground: 0, alerts: 0, etaDrift: 0, tight: 0, eta0: null, log: [] };
   let last = '', cog = null;
   const note = (w, what) => {
     const line = `${w.main} | ${w.sub}${w.alert ? ' | VARSEL: ' + w.alert : ''}`;
@@ -186,6 +202,7 @@ async function follow(app, from, opts = {}) {
     out.secs++;
     const w = await view(page);
     if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
+    if (w.main && !out.legs.includes(w.leg)) out.legs.push(w.leg);
     if (w.alert) out.alerts++;
     if (opts.shallow && out.secs % 5 === 0 && await opts.shallow(out.pos)) { out.aground++; if (opts.verbose) console.log(`     ! på grunt vann: ${out.pos.lat.toFixed(5)}, ${out.pos.lng.toFixed(5)}`); }
     const e = mins(w.eta);
@@ -239,4 +256,4 @@ const done = async (app, more = false) => {
   process.exitCode = failures ? 1 : 0;
 };
 
-module.exports = { open, sail, tapMap, sailTo, routeReady, menu, follow, tick, view, text, check, done, BASE };
+module.exports = { open, ready, sail, tapMap, sailTo, routeReady, menu, about, follow, tick, view, text, check, done, BASE };

@@ -55,14 +55,14 @@ function reefFigure() {
 function lineLegend() {
   const svg = inner => `<svg viewBox="0 0 60 24" aria-hidden="true">${inner}</svg>`;
   const rows = [
-    ['<path class="l-case" d="M4 12H56"/><path class="l-now" d="M4 12H56"/>', '<b>Hel blå</b> Seil denne kursen nå. Streken ender der du skal svinge, eller i punktet.'],
-    ['<circle class="l-turn" cx="30" cy="12" r="7"/>', '<b>«Slå her»</b> Her skal du slå (eller jibbe). Merket flytter seg med vinden og kursen din.'],
-    ['<path class="l-then" d="M4 12H56"/>', '<b>Stiplet blå</b> Slagene etterpå. Planen regnes ut på nytt hele tiden.'],
-    ['<path class="l-route" d="M4 12H56"/><circle class="l-wp" cx="30" cy="12" r="6"/>', '<b>Rosa med tall</b> Ruten: veien appen foreslår forbi land og grunner. Sjekk den mot sjøkartet. Når du krysser, seiler du i sikksakk rundt den.'],
-    ['<path class="l-cog" d="M4 12H56"/>', '<b>Prikkete</b> Dit båten kommer på ti minutter, med kursen og farten den har nå.'],
+    ['<path class="l-case" d="M4 12H56"/><path class="l-now" d="M4 12H56"/>', '<b>Hel blå</b> Veien du skal seile. Tallet på streken er kursen.'],
+    ['<circle class="l-turn" cx="30" cy="12" r="7"/>', '<b>Blå ring</b> Her skal du slå eller jibbe. Ved den neste står det «Slå her» eller «Jibb her». Den flytter seg med vinden og kursen din.'],
+    ['<path class="l-then" d="M4 12H56"/>', '<b>Stiplet blå</b> Underveis: det som kommer etter neste sving. Det regnes ut på nytt hele tiden.'],
+    ['<path class="l-motor" d="M6 12H56"/>', '<b>Prikkete blå</b> Et stykke du må gå for motor, eller hele turen når du har valgt motor.'],
+    ['<path class="l-route" d="M4 12H56"/>', '<b>Tynn rosa</b> Underveis: ruten som er sjekket mot land og grunner. Når du krysser, seiler du i sikksakk rundt den.'],
+    ['<path class="l-cog" d="M4 12H56"/>', '<b>Prikkete rosa</b> Uten rute: dit båten kommer på ti minutter, med kursen og farten den har nå.'],
     ['<path class="l-track" d="M4 15Q18 5 30 12T56 9"/>', '<b>Grå</b> Sporet: der du har seilt.'],
     ['<circle class="l-shoal" cx="30" cy="12" r="7"/>', '<b>Rød ring</b> Grunt vann eller land på kursen din, eller på ruten.'],
-    ['<path class="l-lay" d="M4 12H56"/>', '<b>Stiplet grå</b> Layline: fra denne kan du seile rett til punktet uten flere slag.'],
   ];
   return `<ul class="lines">${rows.map(([s, t]) => `<li>${svg(s)}<span>${t}</span></li>`).join('')}</ul>`;
 }
@@ -118,12 +118,12 @@ const PARTS = [
   { group: 'Å seile', id: 'tur', title: 'Din første tur', sub: 'Steg for steg, fra kai til kai', body: () => `
     <p>Velg en dag med 3–6 m/s vind og god sikt. Ta gjerne med en som kan seile. Er du født i 1980 eller senere, må du ha båtførerbevis for en båt over 8 meter.</p>
     ${steps([
-      '<b>Planlegg hjemme.</b> Hold fingeren på kartet der du vil, og velg «Seil hit». Se på vinden, tiden og varslene. Prøveseil så turen på skjermen.',
+      '<b>Planlegg hjemme.</b> Trykk på kartet der du vil, og velg «Seil». Se på veien, tiden og vinden. Prøveseil så turen på skjermen: trykk «Mer», og så «Om turen».',
       '<b>Gå ut for motor.</b> Ta på vesten før du kaster loss.',
       `<b>Sett seil</b> der du har god plass. ${goto('sette', 'Slik gjør du')}`,
-      '<b>Trykk «Start navigasjon».</b> Seil langs den heltrukne blå streken. Nederst i kartet står kursen, og hvordan seilene skal stå.',
+      '<b>Trykk «Start».</b> Nederst står kursen du skal styre, og i kartet ser du den som en hel blå strek. Trykk «Hvorfor?» for å se hvordan seilene skal stå.',
       '<b>Se mest ut,</b> også bak genoaen. Appen ser ikke andre båter.',
-      `<b>Slå når appen sier det, og det er fritt.</b> Den sier fra i god tid, og viser stegene. ${goto('slaa', 'Øv på det først')}`,
+      `<b>Slå når appen sier det, og det er fritt.</b> Den sier fra i god tid. ${goto('slaa', 'Øv på det først')}`,
       '<b>Snu tidlig.</b> Mot vinden tar turen fort dobbelt så lang tid som med vinden fra siden.',
       '<b>Ta ned seilene ute i åpent vann,</b> og gå inn for motor.',
     ])}` },
@@ -262,17 +262,14 @@ const PARTS = [
     <div class="callout"><b>Er du i tvil, varsle med en gang.</b> Hold den røde knappen på VHF-en inne til den sender. Si så MAYDAY, navnet på båten, hvor dere er og hva som er galt, på kanal 16. Uten VHF: ring 112. Trenger du hjelp uten at det er nød: ring Kystradioen på 120.</div>
     <p><b>Vest:</b> I båter under 8 meter skal alle som er ute, ha på vest mens båten går. I større båter skal det være en til alle om bord. Ha den på likevel, og bruk livline når det blåser eller er mørkt.</p>` },
   { group: 'Appen og merkene', id: 'streker', title: 'Strekene og tallene i appen', sub: 'Hva betyr det du ser i kartet?', body: () => `${lineLegend()}
-    <h4>Tallene øverst</h4>
+    <h4>Tallene underveis</h4>
     ${words([
-      ['Kurs (COG)', 'Retningen båten faktisk går over bunnen, målt av GPS-en. Den skal stemme med kursen appen ber deg styre. Kompasset om bord kan avvike noen grader.'],
-      ['Fart (SOG)', 'Farten over bunnen. Med strømmen er den høyere enn loggen viser, mot strømmen lavere.'],
-      ['Vind', 'Retningen vinden kommer fra, og styrken i m/s. Fra varselet, eller den du har satt selv.'],
-      ['Peiling, avstand', 'Rett linje til neste punkt på ruten.'],
-      ['Kursavvik', 'Hvor langt du er fra rutelinjen. S = du er på styrbord side av den, B = på babord side. Når du krysser, skal det være slik.'],
-      ['VMG', 'Farten rett mot punktet. Når du krysser, er den mye lavere enn farten båten går med.'],
-      ['ETA mål', 'Når du er framme, regnet fra farten din og varselet.'],
+      ['Styr 058°', 'Kursen båten skal gå over bunnen. Det er den samme som på den hele blå streken.'],
+      ['Nå 061° · 5,4 kn', 'Kursen og farten båten har nå, målt av GPS-en. Styr til kursen er lik den du skal ha. Kompasset om bord kan avvike noen grader. Med strømmen er farten høyere enn loggen viser, mot strømmen lavere.'],
+      ['Framme 15:40 · 4,2 nm', 'Når du er framme, regnet fra farten din og varselet, og hvor langt det er igjen langs ruten.'],
+      ['Vinden øverst', 'Hvor mange m/s det blåser, og hvor vinden kommer fra. Pilen peker dit den blåser. Trykk for å se de neste to døgnene.'],
     ])}
-    <p>Trykk på panelet nederst når du navigerer, så forklarer appen hvorfor den foreslår kursen.</p>` },
+    <p>Trykk «Hvorfor?» underveis, så forklarer appen kursen, og viser hvordan seilene skal stå. Vil du ha trimrådene framme hele tiden, slår du dem på under Innstillinger.</p>` },
   { id: 'merker', title: 'Sjømerker og fyr', sub: 'Merkene langs leia, og lysene om natta', body: () => `
     <p>Merkeretningen i Norge går innover mot havn og fjord, og nordover langs kysten. Nord-, øst-, sør- og vestmerkene følger kompasset: kjeglene peker mot de svarte båndene. Står det en jernstang med viser (en arm) på et skjær, peker viseren mot farbart vann.</p>
     <div class="school">${MARKS.map(m => `<figure>${m.svg}<figcaption><b>${m.name}</b><span>${m.text}</span></figcaption></figure>`).join('')}</div>

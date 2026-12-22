@@ -11,7 +11,7 @@ const { pathToFileURL } = require('url');
 const REPO = path.resolve(__dirname, '../..');
 const PORT = 8766;
 process.env.SEILNAV_URL = `http://localhost:${PORT}/`;
-const { open, text, check, done } = require('./helpers.cjs');
+const { open, ready, menu, text, check, done } = require('./helpers.cjs');
 
 const git = (...a) => execFileSync('git', ['-C', REPO, ...a], { maxBuffer: 256e6 });
 const A = { lat: 59.8170, lng: 5.5345 }, B = { lat: 59.8230, lng: 5.5360 };
@@ -79,7 +79,7 @@ const shownVersion = async page => {
     const v1 = await stamp();
     await page.reload();
     check('den nye versjonen tar over etter at appen er åpnet', await until(async () => (await swVersion(page)) === v1) === true, `merke ${await swVersion(page)}, ventet ${v1}`);
-    await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'), null, { timeout: 15000 });
+    await ready(page);
     let names = await cacheNames(page);
     check('gamle versjoner er slettet fra lageret', names.filter(n => n.startsWith('seilnav-app-')).join() === `seilnav-app-${v1}`, names.join(', '));
     check('appen viser merket til versjonen', (await shownVersion(page)).includes(v1), await shownVersion(page));
@@ -106,12 +106,11 @@ const shownVersion = async page => {
     await page.waitForTimeout(4000);
     check('en utlegging der filene ikke stemmer med merket, tas ikke i bruk', await swVersion(page) === v2, `merke ${await swVersion(page)}`);
     await ctx.setOffline(true);
-    await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'), null, { timeout: 15000 });
+    await page.reload(); await ready(page);
     check('… og appen starter fortsatt uten nett, i forrige versjon', /prøve 2/.test(await shownVersion(page)), await shownVersion(page));
     await ctx.setOffline(false);
 
     // 4) Under navigasjon: den nye versjonen hentes, men appen lastes ikke inn på nytt før det passer
-    await page.click('#btn-route'); await page.waitForTimeout(400);
     await page.click('#rt-nav'); await page.waitForTimeout(800);
     await app.gps(A.lat, A.lng, { kn: 5, cog: 10 });
     await inPage(page, () => { window.__sameLoad = true; });
@@ -123,11 +122,9 @@ const shownVersion = async page => {
     check('under navigasjon lastes appen ikke inn på nytt', await inPage(page, () => window.__sameLoad === true) === true);
     const toast = await text(page, '#toast');
     check('… men sier fra at en ny versjon er hentet', /Ny versjon er hentet/.test(toast), toast);
-    check('navigasjonen fortsetter', /Styr \d+°|Slå|Ingen vinddata|Henter/.test(await text(page, '#assist')), (await text(page, '#assist')).slice(0, 80));
+    check('navigasjonen fortsetter', /Styr \d+°|Slå/.test(await text(page, '#assist')), (await text(page, '#assist')).slice(0, 80));
     // Navigasjonen stoppes, og appen kommer fram igjen: da tas versjonen i bruk
-    await page.click('#btn-route'); await page.waitForTimeout(400);
-    await page.click('#rt-nav'); await page.waitForTimeout(400);
-    await page.click('#sheet-route .close');
+    await page.click('#nav-stop'); await page.waitForTimeout(400);
     await inPage(page, () => { sessionStorage.removeItem('seilnav.reloaded'); document.dispatchEvent(new Event('visibilitychange')); });
     check('når navigasjonen er stoppet og appen åpnes igjen, tas versjonen i bruk', await until(async () => /prøve 3/.test(await shownVersion(page))) === true, await shownVersion(page));
     check('dybdedataene ligger der fortsatt', await depthStored(page) === DEPTH_FILES, `${await depthStored(page)} av ${DEPTH_FILES}`);

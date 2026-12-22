@@ -87,7 +87,7 @@ export function trimText(twa, side) {
 }
 
 /**
- * Når bør det reves? ms = middelvind, gust = kast (m/s). Gir null, eller { level: 1–3, text (til panelet), short (til
+ * Når bør det reves? ms = middelvind, gust = kast (m/s). Gir null, eller { level: 1–3, text (til kortet), short (til
  * turplanen), why (forklaringen) }. Med vinden bakfra kjennes vinden mindre enn den er, så da sies det også når revet må tas.
  */
 export function reefAdvice(ms, gust = 0, twa = 45) {

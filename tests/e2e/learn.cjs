@@ -1,6 +1,6 @@
 // Nettlesertest: seilskolen – kapitlene, øvelsene og det som huskes.
 // Kjøres med:  node tests/e2e/learn.cjs   (lokal server må gå, se helpers.cjs)
-const { open, tick, text, check, done } = require('./helpers.cjs');
+const { open, tick, text, check, done, menu, ready, tapMap, routeReady } = require('./helpers.cjs');
 
 /** Holder en knapp inne til `until` (en funksjon som kjøres i siden) er sann, eller i `max` ms. */
 async function hold(app, sel, until, max = 8000) {
@@ -15,21 +15,27 @@ const sheet = async (app, v) => { await app.page.evaluate(x => { const e = docum
 const wait = async (app, sel, re, max = 12000) => { for (let t = 0; t < max; t += 250) { if (re.test(await text(app.page, sel))) return true; await tick(app, 250); } return re.test(await text(app.page, sel)); };
 
 (async () => {
-  console.log('Bunnlinjen');
+  // Kortet på alle skjermer: teksten får plass i knappene, og knappene er store nok til å treffe
+  console.log('Knappene i kortet');
   for (const [w, h] of [[320, 568], [390, 664], [1024, 768]]) {
     const app = await open({ clock: true, view: { lat: 59.845, lng: 5.54, zoom: 13 } });
     await app.page.setViewportSize({ width: w, height: h }); await tick(app, 200);
-    const bar = await app.page.$$eval('#bar button', bs => bs.map(b => { const s = b.querySelector('span'), r = b.getBoundingClientRect(), q = s.getBoundingClientRect(); return { t: s.textContent, fits: q.left >= r.left - 0.5 && q.right <= r.right + 0.5 && r.width >= 44 && r.height >= 44 && r.right <= innerWidth }; }));
-    check(`seks knapper med plass til teksten på ${w} px`, bar.length === 6 && bar.every(b => b.fits), bar.filter(b => !b.fits).map(b => b.t).join(', '));
+    const look = () => app.page.$$eval('#card button, .mobbtn, #btn-follow, #btn-wind', bs => bs.filter(b => b.getClientRects().length).map(b => {
+      const r = b.getBoundingClientRect(); return { t: b.textContent.trim() || b.id, ok: r.width >= 44 && r.height >= 32 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && b.scrollWidth <= b.clientWidth + 1 }; }));
+    const all = [...await look()];
+    await tapMap(app, 0.7, 0.45); all.push(...await look());
+    await app.page.click('#card-pick [data-go=sail]'); await routeReady(app); all.push(...await look());
+    await app.gps(59.8170, 5.5345, { kn: 5, cog: 20 }); await tick(app); await app.page.click('#rt-nav'); for (let i = 0; i < 4; i++) await tick(app); all.push(...await look());
+    check(`plass til teksten på ${w} px`, all.length >= 14 && all.every(b => b.ok), all.filter(b => !b.ok).map(b => b.t).join(', ') || `${all.length} knapper`);
     await done(app, true);
   }
 
   const app = await open({ clock: true, view: { lat: 59.845, lng: 5.54, zoom: 13 } });
   const { page } = app;
   console.log('Kapitlene');
-  await page.click('#btn-school'); await tick(app, 200);
+  await menu(app, '#btn-school');
   const ids = await page.$$eval('details.part', d => d.map(x => x.dataset.part));
-  check('«Lær» viser kapitlene, alle lukket', ids.length === 12 && await page.evaluate(() => !document.querySelector('details.part[open]')), ids.join(' '));
+  check('seilskolen viser kapitlene, alle lukket', ids.length === 12 && await page.evaluate(() => !document.querySelector('details.part[open]')), ids.join(' '));
   await page.click('[data-part=slaa] > summary'); await tick(app, 100);
   await page.locator('[data-part=slaa] [data-goto=kryss]').click(); await tick(app, 100);
   const where = () => page.evaluate(() => { const o = [...document.querySelectorAll('details.part[open]')], b = document.querySelector('#school-body').getBoundingClientRect(); return { open: o.map(x => x.dataset.part).join(), top: o.length ? Math.round(o[0].getBoundingClientRect().top - b.top) : null }; });
@@ -93,7 +99,7 @@ const wait = async (app, sel, re, max = 12000) => { for (let t = 0; t < max; t +
   check('lukkes skolen, stopper øvelsen', before === await page.evaluate(() => document.querySelector('#beat-fig').innerHTML) && /Seil selv/.test(await text(page, '#beat-go')));
 
   console.log('Hvem viker?');
-  await page.click('#btn-school'); await tick(app, 200);
+  await menu(app, '#btn-school');
   at = await where();
   check('skolen står der du slapp', at.open === 'kryss', JSON.stringify(at));
   await page.click('[data-part=vikeplikt] > summary'); await tick(app, 100);
@@ -112,8 +118,8 @@ const wait = async (app, sel, re, max = 12000) => { for (let t = 0; t < max; t +
   await round(-1);
   check('alle riktige: øvelsen er løst, og alt er krysset av', new RegExp(`${WAYS.length} av ${WAYS.length}`).test(await text(page, '#way-say')) && /7 av 7 øvelser løst/.test(await text(page, '#school-score')), await text(page, '#school-score'));
 
-  await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'));
-  await page.click('#btn-school'); await tick(app, 200);
+  await page.reload(); await ready(page);
+  await menu(app, '#btn-school');
   check('det du har løst, huskes', /7 av 7/.test(await text(page, '#school-score')));
   await done(app);
 })();

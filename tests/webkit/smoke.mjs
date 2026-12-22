@@ -93,16 +93,20 @@ async function browser() {
     version: capabilities.browserVersion,
     go: url => call(port, 'POST', s + '/url', { url }),
     js: (f, ...args) => call(port, 'POST', s + '/execute/sync', { script: `return (${f}).apply(null, arguments)`, args }),
-    wait: async (f, ms = 15000) => { for (const t0 = Date.now(); ;) { const v = await b.js(f); if (v || Date.now() - t0 > ms) return v; await sleep(200); } },
+    wait: async (f, ms = 15000, ...args) => { for (const t0 = Date.now(); ;) { const v = await b.js(f, ...args); if (v || Date.now() - t0 > ms) return v; await sleep(200); } },
     text: sel => b.js(q => { const e = document.querySelector(q); return e && e.getClientRects().length ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, sel),
     click: sel => b.js(q => { const e = document.querySelector(q); e.scrollIntoView({ block: 'nearest' }); e.click(); }, sel),
+    /** Appen er i gang: kortet nederst sier noe. (instr-grid: utgavene før kortet kom, se nett) */
+    ready: ms => b.wait(() => { const e = id => document.getElementById(id); return e('card') ? !!e('card-main').textContent || !e('card-trip').hidden : !!document.querySelector('#instr-grid .cell'); }, ms),
+    /** Et valg under «Mer». */
+    menu: async sel => { await b.click('#btn-more'); await sleep(250); await b.click(sel); await sleep(400); },
     /** Åpner appen i en ramme på w × h, med innstillinger lagt inn på forhånd. */
     open: async (url, w, h, storage) => {
       await call(port, 'POST', s + '/window/rect', { width: Math.max(460, w), height: h + 80 });
       await b.go(url + '__tom');
       await b.js(o => { localStorage.clear(); for (const [k, v] of Object.entries(o)) localStorage.setItem('seilnav.' + k, JSON.stringify(v)); }, { 'disclaimer.v1': true, 'view.v1': VIEW, ...storage });
       await b.go(`${url}__ramme?w=${w}&h=${h}`); await sleep(300); await call(port, 'POST', s + '/frame', { id: 0 });
-      return b.wait(() => !!document.querySelector('#instr-grid .cell'));
+      return b.ready();
     },
     shot: async name => { if (!SHOTS) return; await call(port, 'POST', s + '/frame', { id: null }).catch(() => {}); writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from(await call(port, 'GET', s + '/screenshot'), 'base64')); await call(port, 'POST', s + '/frame', { id: 0 }).catch(() => {}); },
     stop: async () => { await call(port, 'DELETE', s).catch(() => {}); d.kill(); x.kill(); },
@@ -113,25 +117,30 @@ async function browser() {
 const START = { lat: 59.8170, lng: 5.5345 }, VIEW = { lat: 59.8850, lng: 5.5440, zoom: 13 };
 const noErrors = async b => { const e = await b.js(() => __errs); check('ingen feil i siden', !e.length, e.length ? e : ''); };
 
-/** «Seil hit», ruten, rådet og det første slaget. */
+/** Trykk på kartet, «Seil», turen, rådet og det første slaget. */
 async function trip(b, url, w, h, name) {
   check('appen starter', await b.open(url, w, h, {}), `WebKit ${b.version}, ${await b.js(() => innerWidth + '×' + innerHeight)}`);
-  await b.js(p => __gps(p.lat, p.lng), START); await sleep(1200);
-  await b.js(() => { const m = document.querySelector('#map'), r = m.getBoundingClientRect(); m.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 2 })); });
-  check('langt trykk gir «Seil hit»', await b.wait(() => !!document.querySelector('.leaflet-popup-content [data-a=go]'), 3000));
-  await b.click('.leaflet-popup-content [data-a=go]');
-  check('ruten blir regnet ut', await b.wait(() => { const t = document.querySelector('#rt-summary').textContent; return /Distanse/.test(t) && /slag/.test(t) && !/Finner trygg rute|Henter vind/.test(t); }, 40000), await b.text('#rt-summary'));
+  // (kartet er flyttet for hånd: da flytter ikke appen det til båten når den første posisjonen kommer)
+  await b.js(p => { document.getElementById('map').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); __gps(p.lat, p.lng); }, START); await sleep(1200);
+  await b.js(() => { const m = document.querySelector('#map'), r = m.getBoundingClientRect(); m.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); });
+  check('et trykk på kartet gir valget mellom seil og motor', await b.wait(() => document.querySelector('#card-pick [data-go=sail]').getClientRects().length > 0, 3000), await b.text('#card-pick'));
+  await b.click('#card-pick [data-go=sail]');
+  check('ruten blir regnet ut', await b.wait(() => { const t = document.querySelector('#rt-summary').textContent; return /framme \d\d:\d\d/.test(t) && /\d+ slag/.test(t) && !/Finner trygg rute|henter vind/.test(t); }, 40000), await b.text('#rt-summary'));
+  const n = +/(\d+) slag/.exec(await b.text('#rt-summary'))[1];
+  check('ruten i kartet: en ring for hvert slag, og kursen på strekkene', await b.wait(k => document.querySelectorAll('.turnmark').length === k && [...document.querySelectorAll('.crs')].some(e => /^\d{3}°$/.test(e.textContent.trim())), 5000, n), `${n} slag`);
   await b.shot(name + '-1-tur');
   await b.click('#rt-nav'); await sleep(800);
   await b.js(p => __sail(p.lat, p.lng, 58, 5), START);
   check('rådet kommer', await b.wait(() => /^Styr \d+°/.test(document.querySelector('#as-main').textContent)), await b.text('#as-main'));
-  check('slagplanen med «Slå her»', await b.wait(() => /Slå her/.test([...document.querySelectorAll('.turnmark')].map(e => e.textContent).join())), await b.text('#as-sub'));
-  check('seilfiguren og trimrådet', await b.js(() => { const r = document.querySelector('#assist svg').getBoundingClientRect(); return r.width > 40 && r.height > 40; }) && /[Ss]eilene/.test(await b.text('#as-coach')), await b.text('#as-coach'));
+  check('stedet du skal slå, er merket i kartet', await b.wait(() => /Slå her/.test([...document.querySelectorAll('.crs.word')].map(e => e.textContent).join())), await b.text('#as-sub'));
   await b.shot(name + '-2-underveis');
+  await b.click('#assist-toggle'); await sleep(300);
+  check('«Hvorfor?»: seilfiguren, trimrådet og forklaringen', await b.js(() => { const r = document.querySelector('#as-fig svg').getBoundingClientRect(); return r.width > 40 && r.height > 40; }) && /[Ss]eilene/.test(await b.text('#as-coach')) && (await b.text('#as-explain')).length > 40, await b.text('#as-coach'));
+  await b.shot(name + '-2b-hvorfor');
   await b.js(() => { __boat.kn = 60; }); // (spol fram til slaget)
   check('«Slå nå» kommer', await b.wait(() => /^Slå nå – styr/.test(document.querySelector('#as-main').textContent), 60000), await b.text('#as-main'));
   await b.js(() => { __boat.follow = false; __boat.kn = 5; }); await sleep(700);
-  check('… med manøveren steg for steg', /Drei rolig/.test(await b.text('#as-coach')), await b.text('#as-coach'));
+  check('… med manøveren steg for steg (forklaringen er åpen)', /Drei rolig/.test(await b.text('#as-coach')), await b.text('#as-coach'));
   await b.shot(name + '-3-slaa');
   await b.js(() => { __boat.follow = true; });
   check('etter slaget: ny kurs', await b.wait(() => /^Styr 3\d\d°/.test(document.querySelector('#as-main').textContent), 20000), `${await b.text('#as-main')} | ${await b.text('#as-sub')}`);
@@ -147,7 +156,7 @@ const PARTS = {
     const s = await serve(REPO), b = await browser();
     try {
       check('appen starter', await b.open(s.url, 375, 553, { 'settings.v1': { theme: 'dark' } }), `WebKit ${b.version}`);
-      await b.click('#btn-school'); await sleep(400);
+      await b.menu('#btn-school');
       const parts = await b.js(() => [...document.querySelectorAll('[data-part]')].map(e => e.dataset.part)); check('12 kapitler', parts.length === 12);
       const bad = [];
       for (const p of parts) {
@@ -179,7 +188,7 @@ const PARTS = {
       execFileSync('sh', ['-c', 'git -C "$1" archive main -- . ":(exclude)data/depth/f" ":(exclude)data/depth/c" | tar -x -C "$2"', 'sh', REPO, old]);
       s = await serve(old, { raw: true }); const { url, port } = s;
       const version = async () => { for (let i = 0; i < 25; i++) { const v = await b.js(() => { const c = navigator.serviceWorker.controller; if (c && !window.__v) { const m = new MessageChannel(); m.port1.onmessage = e => { window.__v = e.data; }; c.postMessage('version', [m.port2]); } return window.__v || ''; }); if (v) return v; await sleep(200); } return ''; };
-      const ready = () => b.wait(() => !!document.querySelector('#instr-grid .cell'), 20000);
+      const ready = () => b.ready(20000);
       const MINE = { 'disclaimer.v1': true, 'view.v1': VIEW, 'settings.v1': { theme: 'dark', draft: 1.9 }, 'track.v1': [{ lat: 59.81, lng: 5.52, t: 1 }, { lat: 59.812, lng: 5.521, t: 2 }], 'route.current.v1': { name: 'Min tur', wps: [START, { lat: 59.86, lng: 5.54 }], speed: 5 } };
       await b.go(url + '__tom'); await b.js(o => { for (const [k, v] of Object.entries(o)) localStorage.setItem('seilnav.' + k, JSON.stringify(v)); }, MINE);
       await b.go(url); check('utgaven på main starter', await ready());

@@ -2,7 +2,7 @@
 //
 // Rormannen holder kursen i rådet, men svinger aldri gjennom vinden på egen hånd: det er du som bestemmer når båten skal
 // slå eller jibbe. Klokka går fort på de lange baugene og sakte når noe skjer. Her ligger regnestykkene og tekstene;
-// koblingen til kartet og panelene ligger i app.js.
+// koblingen til kartet og kortet ligger i app.js.
 
 import { angleDiff, norm360, fmtDuration } from './nav.js';
 import { polarSpeed, leeway } from './polar.js';

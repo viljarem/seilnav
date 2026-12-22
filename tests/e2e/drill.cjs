@@ -1,7 +1,7 @@
 // Nettlesertest: prøveseilasen – appen seiler en simulert båt etter rådene, og du trykker «Slå».
 // Kjøres med:  node tests/e2e/drill.cjs [skole|tur|vind|slutt|telefon]   (lokal server må gå, se helpers.cjs)
 // Uten navn kjøres alle delene. De er uavhengige av hverandre og kan kjøres samtidig.
-const { open, sailTo, tick, view, text, check, done } = require('./helpers.cjs');
+const { open, ready: reloaded, sailTo, tapMap, menu, tick, view, text, check, done } = require('./helpers.cjs');
 
 const HOME = { lat: 59.8170, lng: 5.5345 }, DEST = { lat: 59.8640, lng: 5.5400 };
 const VIEW = { lat: DEST.lat, lng: DEST.lng, zoom: 13 };
@@ -30,7 +30,6 @@ async function sailIt(app, press = s => s.now, max = 420000) {
   }
   return { s, turns, says: [...says], mains: [...mains] };
 }
-const reloaded = page => page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'), null, { timeout: 15000 });
 
 const PARTS = {
   // ---------- Fra seilskolen ----------
@@ -38,17 +37,16 @@ const PARTS = {
     console.log('Fra seilskolen: kryss ut fra hjemmehavna');
     const app = await open({ clock: true, view: VIEW, wind: { dir: 200, ms: 8, gust: 11 }, storage: MINE }), { page } = app;
     await tick(app, 1000);
-    await page.click('#btn-school'); await tick(app, 200);
+    await menu(app, '#btn-school');
     await page.click('[data-drill]');
     let s = await started(app);
     const before = await stored(page); // (det som er på enheten når øvelsen begynner)
     check('øvelsen starter, og arket lukkes', s.bar && !(await page.isVisible('#sheet-school')), s.text);
     check('toppen sier tydelig at dette er en øvelse', /^ØVELSE · kl\. \d\d:\d\d$/.test(s.clock), s.clock);
-    check('«Pause» og «Avslutt» øverst', s.pause === 'Pause' && await page.isVisible('#dr-quit') && !(await page.isVisible('#navbtns')));
+    check('«Pause» og «Avslutt» øverst', s.pause === 'Pause' && await page.isVisible('#dr-quit') && !(await page.isVisible('#card-foot')));
     await tick(app, 3000);
-    const w = await page.evaluate(() => ({ arrows: [...document.querySelectorAll('.wx.wind')].map(e => ({ deg: /rotate\(([\d.]+)deg/.exec(e.querySelector('svg').getAttribute('style'))[1], ms: e.querySelector('b').textContent })), cells: [...document.querySelectorAll('#instr-grid .cell')].map(c => c.textContent.replace(/\s+/g, ' ').trim()) }));
-    const cell = w.cells.find(c => /^Vind/.test(c)) || '';
-    check('vindpilene og instrumentene viser vinden i øvelsen (6 m/s), ikke varselet', w.arrows.length > 0 && w.arrows.every(a => a.ms === '6' && a.deg === w.arrows[0].deg) && /^Vind SØ130°6 m\/s$/.test(cell), `${cell} · ${JSON.stringify(w.arrows[0])}`);
+    const w = await page.evaluate(() => ({ arrows: [...document.querySelectorAll('.wx.wind')].map(e => ({ deg: /rotate\(([\d.]+)deg/.exec(e.querySelector('svg').getAttribute('style'))[1], ms: e.querySelector('b').textContent })) })), { wind } = await view(page);
+    check('vindpilene og vinden øverst viser vinden i øvelsen (6 m/s), ikke varselet', w.arrows.length > 0 && w.arrows.every(a => a.ms === '6' && a.deg === w.arrows[0].deg) && wind.dir === 130 && wind.ms === 6 && !/rettet|egen/.test(wind.text), `${JSON.stringify(wind)} · ${JSON.stringify(w.arrows[0])}`);
     check('rådet er kryss, og knappen «Slå» er klar', /^Styr \d+°/.test((await view(page)).main) && (await state(page)).turn, (await state(page)).text);
     const r = await sailIt(app);
     check('kom fram med minst ett slag, og oppsummeringen stemmer', /^Fremme! \d+ min \(planen sa \d+ min\), \d slag\.$/.test(r.s.text) && r.turns >= 1, r.s.text);
@@ -73,12 +71,13 @@ const PARTS = {
     await done(app, more);
   },
 
-  // ---------- Turen i Tur-arket ----------
+  // ---------- Turen i kartet («Om turen») ----------
   async tur(more) {
-    console.log('Turen du har planlagt, med avreise i morgen');
+    console.log('Turen du har planlagt, med avreise i morgen («Om turen»)');
     const app = await open({ time: '2026-06-15T18:00:00+02:00', view: VIEW, wind: (la, ln, h) => ({ dir: h < 10 ? 200 : 20, ms: 7, gust: 9 }), ocean: { to: 180, ms: 0.2, wave: 0.4 } }), { page } = app;
     await app.gps(HOME.lat, HOME.lng, { kn: 0 }); await tick(app, 600);
     await sailTo(app);
+    await menu(app, '#btn-route');
     await page.evaluate(() => { const e = document.querySelector('#rt-dep'); e.value = '2026-06-16T10:00'; e.dispatchEvent(new Event('change', { bubbles: true })); });
     for (let i = 0; i < 80; i++) { await tick(app, 250); if (await page.isVisible('#rt-drill')) break; }
     await tick(app, 1500);
@@ -93,12 +92,15 @@ const PARTS = {
     const still = async what => { await tick(app, 600); const a = await state(page); await tick(app, 3000); const b = await state(page); check(`${what}: øvelsen venter`, a.clock === b.clock && a.text === b.text, b.text); };
     await page.click('#assist-toggle'); await still('«Hvorfor?»'); await page.click('#assist-toggle');
     await page.click('#dr-pause'); await still('«Pause»'); check('«Fortsett» øverst', (await state(page)).pause === 'Fortsett'); await page.click('#dr-pause');
-    await page.click('#btn-school'); await still('«Lær»');
+    await page.click('#assist-toggle'); await tick(app, 200); await page.click('#as-learn'); await still('Seilskolen');
     check('starter du en ny øvelse fra skolen, fortsetter den du er i', await page.evaluate(() => { document.querySelector('[data-drill]').click(); return !document.querySelector('#sheet-school').getClientRects().length; }));
-    for (const id of ['sheet-route', 'sheet-settings']) {
-      await page.click(`#bar [data-sheet=${id}]`); await tick(app, 200);
-      check(`${id === 'sheet-route' ? 'Rute' : 'Innstillinger'} er stengt i øvelsen`, !(await page.isVisible('#' + id)) && /Avslutt øvelsen først/.test((await view(page)).toast), (await view(page)).toast);
-    }
+    await page.click('#assist-toggle'); await tick(app, 200);
+    // Ruten og innstillingene hører til den ordentlige turen: de kan ikke endres i en øvelse
+    await tapMap(app, 0.5, 0.2);
+    check('«Mer» er borte i øvelsen, og et trykk i kartet velger ikke et nytt sted', !(await page.isVisible('#btn-more')) && !(await page.isVisible('#card-pick')));
+    const map = await page.locator('#map').boundingBox();
+    await page.mouse.click(map.x + map.width * 0.5, map.y + map.height * 0.2, { button: 'right' }); await tick(app, 300); // (som å holde fingeren på kartet)
+    check('… heller ikke om du holder fingeren på kartet', !(await page.isVisible('#card-pick')) && /Avslutt øvelsen først/.test((await view(page)).toast), (await view(page)).toast);
     const c0 = (await state(page)).clock; await tick(app, 8000);
     check('etterpå går den videre', (await state(page)).clock !== c0 || (await state(page)).now, `${c0} → ${(await state(page)).clock}`);
     const r = await sailIt(app);
@@ -113,16 +115,16 @@ const PARTS = {
   async vind(more) {
     console.log('Du prøver en annen vind underveis');
     const app = await open({ clock: true, view: VIEW, wind: { dir: 200, ms: 8, gust: 11 }, storage: MINE }), { page } = app;
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]');
+    await menu(app, '#btn-school'); await page.click('[data-drill]');
     await started(app); await tick(app, 6000);
-    const before = await stored(page), v0 = await view(page), wind = v => v.cells[Object.keys(v.cells).find(k => /vind/i.test(k))];
+    const before = await stored(page), v0 = await view(page), wind = v => `${v.wind.dir}° ${v.wind.ms} m/s`;
     await page.click('#assist-toggle'); await tick(app, 400);
     check('vindknappene under «Hvorfor?» gjelder øvelsen', (await text(page, '#as-wflabel')) === 'Prøv en annen vind:', await text(page, '#as-wflabel'));
     for (let i = 0; i < 2; i++) { await page.click('#assist [data-wf=dir][data-d="10"]'); await tick(app, 200); }
     for (let i = 0; i < 4; i++) { await page.click('#assist [data-wf=ms][data-d="1"]'); await tick(app, 200); }
     await tick(app, 1200);
     const v1 = await view(page), arrows = await page.evaluate(() => [...document.querySelectorAll('.wx.wind')].map(e => ({ deg: Math.round(/rotate\(([\d.]+)deg/.exec(e.querySelector('svg').getAttribute('style'))[1]), ms: e.querySelector('b').textContent })));
-    check('instrumentene, pilene og rådet følger den nye vinden', /^130° ?6 m\/s/.test(wind(v0)) && /^150° ?10 m\/s/.test(wind(v1)) && arrows.length > 0 && arrows.every(a => a.ms === '10') && v0.main !== v1.main, `${wind(v0)} · ${v0.main} → ${wind(v1)} · ${v1.main} · ${JSON.stringify(arrows[0])}`);
+    check('vinden øverst, pilene og rådet følger den nye vinden', wind(v0) === '130° 6 m/s' && wind(v1) === '150° 10 m/s' && arrows.length > 0 && arrows.every(a => a.ms === '10') && v0.main !== v1.main, `${wind(v0)} · ${v0.main} → ${wind(v1)} · ${v1.main} · ${JSON.stringify(arrows[0])}`);
     check('… og appen sier fra om reving', /[Rr]ev/.test(await text(page, '#assist')), (await text(page, '#as-coach')).slice(0, 200));
     await page.click('#assist-toggle');
     const r = await sailIt(app);
@@ -137,7 +139,7 @@ const PARTS = {
   async slutt(more) {
     console.log('Trykker du ikke, går det galt – og for tidlig trykk får beskjed');
     const app = await open({ clock: true, device: 'iPhone SE', view: VIEW, wind: { dir: 200, ms: 8 } }), { page } = app;
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]');
+    await menu(app, '#btn-school'); await page.click('[data-drill]');
     await started(app);
     let s = await waitFor(app, x => x.turn, 20000);
     await tick(app, 5000);
@@ -167,7 +169,7 @@ const PARTS = {
     let p = { ...HOME };
     const real = async (kn, n) => { for (let i = 0; i < n; i++) { p.lat += kn / 3600 / 60; await app.gps(p.lat, p.lng, { kn, cog: 0 }); await tick(app, 1000); } };
     await real(5.5, 12);
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await tick(app, 500);
+    await menu(app, '#btn-school'); await page.click('[data-drill]'); await tick(app, 500);
     check('båten er på farten: øvelsen starter ikke', !(await state(page)).on && /Telefonen er på farten/.test((await view(page)).toast), (await view(page)).toast);
     await real(0, 60);
     await page.evaluate(() => document.querySelector('[data-drill]').click()); await started(app);
@@ -188,7 +190,7 @@ const PARTS = {
 
     // Glemt øvelse: båten kaster loss med øvelsen på, og ingen ser på telefonen
     app = await open({ clock: true, view: VIEW, storage: MINE }); ({ page } = app); p = { ...HOME };
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await started(app);
+    await menu(app, '#btn-school'); await page.click('[data-drill]'); await started(app);
     await real(6, 10);
     check('øvelsen står stille mens båten går', (await state(page)).pause === 'Fortsett');
     let secs = 10;
@@ -201,7 +203,7 @@ const PARTS = {
 
     // Som passasjer kan du øve videre
     app = await open({ clock: true, view: VIEW }); ({ page } = app); p = { ...HOME };
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await started(app);
+    await menu(app, '#btn-school'); await page.click('[data-drill]'); await started(app);
     await real(6, 10); await page.click('#dr-pause'); await real(6, 60);
     s = await state(page);
     check('«Fortsett»: øvelsen går videre selv om telefonen er på farten', s.on && s.pause === 'Pause' && !/på farten/.test(s.text), s.text);
@@ -211,7 +213,7 @@ const PARTS = {
     app = await open({ clock: true, view: VIEW }); ({ page } = app); p = { ...HOME };
     await app.ctx.route('**/data/depth/**', async r => { await new Promise(ok => setTimeout(ok, 1200)); await r.continue().catch(() => {}); });
     await real(0, 3);
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await tick(app, 200);
+    await menu(app, '#btn-school'); await page.click('[data-drill]'); await tick(app, 200);
     const during = (await view(page)).toast;
     await page.evaluate(() => document.querySelector('.mobbtn').click());
     for (let i = 0; i < 12; i++) { await app.page.waitForTimeout(500); await real(0, 1); }
@@ -220,7 +222,7 @@ const PARTS = {
 
     // Uten posisjon fra telefonen
     app = await open({ clock: true, view: VIEW, met: 'down' }); ({ page } = app);
-    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]');
+    await menu(app, '#btn-school'); await page.click('[data-drill]');
     s = await started(app);
     check('øvelsen i skolen virker uten nett og uten GPS', s.on, s.text);
     const w = await sailIt(app, x => x.now, 30000);

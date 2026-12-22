@@ -4,7 +4,7 @@
 // Mannskapet ser ikke på sjøkartet. Går det på grunn, er det derfor appens råd som førte båten dit.
 //
 // To måter å styre på:
-//  - Vanlig: mannskapet holder kursen i rådet over grunn (styrer etter «Kurs (COG)» i appen). Med strøm følger
+//  - Vanlig: mannskapet holder kursen i rådet over grunn (styrer etter kursen GPS-en måler). Med strøm følger
 //    farten over grunn av farten gjennom vannet og strømmen.
 //  - Kompass (opts.compass): mannskapet styrer tallet i rådet på kompasset. Strøm og avdrift flytter da båten til
 //    siden for kursen, og mannskapet retter opp når appen sier «styr N° mer til styrbord/babord». Under kryss seiler

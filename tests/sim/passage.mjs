@@ -1,4 +1,4 @@
-// Én tilfeldig seilas i Sunnhordland: «Seil hit» mellom to tilfeldige steder på sjøen, i tilfeldig vind,
+// Én tilfeldig seilas i Sunnhordland: en tur mellom to tilfeldige steder på sjøen, i tilfeldig vind,
 // med et mannskap som følger rådene sekund for sekund (se crew.mjs). Skriver én linje JSON med resultatet.
 // Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift[=grader] [--usewind]] [--wide] [--down] [--turns] [--drill] [--taps] [-v]
 //   --noise    GPS med støy, og slag som koster tid og fart

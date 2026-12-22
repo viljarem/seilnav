@@ -88,6 +88,7 @@ test('kurstallene: etapper på rad med samme kurs får ett tall', () => {
   assert.deepEqual([r[0].a, r[0].b], [P(0), P(2)]);
   r = courseRuns([seg(0, 359), seg(1, 1), seg(2, 2, { turn: 'jibbe' })]);
   assert.equal(r.length, 2, 'over nord, og aldri over et slag');
+  assert.deepEqual([r[1].turn, courseRuns(r).length], ['jibbe', 2], 'kan slås sammen på nytt med strekkene før');
 });
 
 const VIEW = { left: 0, right: 390, top: 0, bottom: 500 }, S = { w: 52, h: 27 };
@@ -114,11 +115,28 @@ test('plass til tallene: flyttes langs strekket når midten er opptatt, og sløy
   assert.deepEqual(placeLabels([{ ...it, p: { x: 500, y: 0 }, q: { x: 500, y: 400 } }], VIEW), [null], 'utenfor det som synes');
 });
 
-test('plass til tallene: et kort strekk får tallet ved siden av seg bare når det er viktig', () => {
-  const it = { p: { x: 200, y: 260 }, q: { x: 200, y: 220 }, ...S };
-  assert.deepEqual(placeLabels([it], VIEW), [null]);
-  const [c] = placeLabels([{ ...it, must: true }], VIEW);
-  assert.ok(c && Math.abs(c.x - 200) >= 26 && c.y > 200 && c.y < 280, JSON.stringify(c));
+test('plass til tallene: et kort strekk får tallet ved siden av seg, et veldig kort bare når det er viktig', () => {
+  const it = { p: { x: 200, y: 260 }, q: { x: 200, y: 220 }, ...S }, beside = c => c && Math.abs(c.x - 200) >= 26 && c.y > 200 && c.y < 280;
+  const [c] = placeLabels([it], VIEW);
+  assert.ok(beside(c), JSON.stringify(c));
+  const small = { ...it, q: { x: 200, y: 232 } };
+  assert.deepEqual(placeLabels([small], VIEW), [null]);
+  assert.ok(beside(placeLabels([{ ...small, must: true }], VIEW)[0]));
+});
+
+test('plass til tallene: i en liten sikksakk får hvert strekk sitt eget tall, tydelig nærmest det', () => {
+  const near = (c, { p, q }) => { const dx = q.x - p.x, dy = q.y - p.y, t = ((c.x - p.x) * dx + (c.y - p.y) * dy) / (dx * dx + dy * dy), k = Math.max(0, Math.min(1, t)); return { d: Math.hypot(c.x - p.x - dx * k, c.y - p.y - dy * k), beside: t > 0 && t < 1 }; };
+  for (const [wide, high] of [[40, 40], [30, 45], [50, 34]]) {
+    const n = 6, x = i => 200 + (i % 2 ? wide / 2 : -wide / 2), y = i => 440 - i * high, zig = [];
+    for (let i = 0; i < n; i++) zig.push({ p: { x: x(i), y: y(i) }, q: { x: x(i + 1), y: y(i + 1) }, ...S, must: i < 2 });
+    const rings = zig.slice(1).map(({ p }) => ({ left: p.x - 12, right: p.x + 12, top: p.y - 12, bottom: p.y + 12 })), at = placeLabels(zig, VIEW, rings);
+    assert.ok(at.every(Boolean), `${wide} × ${high}: ${JSON.stringify(at)}`);
+    at.forEach((c, i) => {
+      const own = near(c, zig[i]).d, b = box(c, zig[i]);
+      zig.forEach((o, j) => { if (j !== i) { const a = near(c, o); assert.ok(a.d > own + (a.beside ? 8 : -1) && !clipLine(o.p, o.q, b), `tallet på strekk ${i + 1} kan se ut som det gjelder ${j + 1}`); } });
+      assert.ok(!rings.some(r => hit(b, r)) && !at.some((d, j) => j !== i && hit(b, box(d, zig[j]))));
+    });
+  }
 });
 
 test('«Slå her»: på utsiden av svingen, ellers der det er plass, og ikke oppå streken eller båten', () => {

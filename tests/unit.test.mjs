@@ -616,6 +616,17 @@ test('rute: trygg vei fra Rommetveit til Langenuen', async () => {
   assert.deepEqual(c.legs.map(l => l.state), r.wps.slice(1).map(() => 'ok'), 'ruten går klar av land og grunner');
 });
 
+test('rute: hvor langt stedet er fra farbart vann, og om veien inn går over land', async () => {
+  const to = async end => { const r = await ask({ type: 'route', start: { lat: 59.8700, lng: 5.5460 }, end, depart: Date.UTC(2026, 5, 1, 10), cfg: CFG, weather: null }); assert.ok(r.ok, r.error); return r.to; };
+  assert.deepEqual(await to(MID_FJORD), { m: 0, land: false, shore: false }, 'midt i fjorden');
+  const quay = await to({ lat: 59.89015, lng: 5.5605 }), shoal = await to({ lat: 59.8765, lng: 5.5525 }), inland = await to({ lat: 59.8909, lng: 5.5560 });
+  assert.ok(quay.m > 100 && quay.m < 300 && !quay.land && quay.shore, `innerst i vika: ${JSON.stringify(quay)}`);
+  assert.ok(shoal.m > 50 && shoal.m < 200 && !shoal.land && !shoal.shore, `Fjæreflu: ${JSON.stringify(shoal)}`);
+  assert.ok(inland.m > 150 && inland.land, `inne på land: ${JSON.stringify(inland)}`);
+  const far = await ask({ type: 'route', start: HOME_WATER, end: { lat: 59.8680, lng: 5.4450 }, depart: Date.UTC(2026, 5, 1, 10), cfg: CFG, weather: null });
+  assert.ok(!far.ok && /^Målet ligger på land/.test(far.error), far.error);
+});
+
 test('dybdesjekk: en rett linje over Stord går over land', async () => {
   const c = await ask({ type: 'check', wps: [HOME_WATER, { lat: 59.93, lng: 5.33 }], cfg: CFG });
   assert.equal(c.legs[0].state, 'land');

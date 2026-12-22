@@ -205,7 +205,7 @@ const tooWindy = (turn, a) => (turn === 'jibbe' && hardGybe(a.wind) ? ' (ikke ji
 /** Må båten slå eller jibbe når den kommer til punktet (a.nextTurn, satt av appen)? «Jibb ved punktet om ca. 1 min» */
 const atPoint = a => `${imp(a.nextTurn.turn, a)} ved punktet om ${a.nextTurn.under ? 'under 1 min' : 'ca. 1 min'}`;
 /**
- * Kursen rådet viser, er kurs over grunn – den samme som GPS-en måler («Kurs (COG)»). Da kan den som styrer, se om
+ * Kursen rådet viser, er kurs over grunn – den samme som GPS-en måler, og som står nederst i kortet («Nå 061°»). Da kan den som styrer, se om
  * båten holder den. Styrekursen gjennom vannet (o.heading) avviker med strøm og avdrift, og står i forklaringen.
  * o.steer = kursen slik den vises (holdt stø av appen), ellers den beregnede.
  */
@@ -276,7 +276,7 @@ const lastStub = a => a.hoursB * 3600 < (a.lastSaid ? 24 : 15) * (a.maneuver ===
 const turnOf = (turn, o) => (turn ? { turnTo: crsOf(o), turn, side: o.side } : { turnTo: null });
 
 /**
- * Kort anbefaling for panelet: { main, tag, sub, urgent, soon, plain, turnTo, turn, side, stay, last }.
+ * Kort anbefaling til kortet: { main, tag, sub, urgent, soon, plain, turnTo, turn, side, stay, last }.
  * turnTo, turn, side: «Slå nå» / «Jibb nå» (se turnOf). last: siste baug inn mot punktet (ingen flere slag).
  */
 export function headline(a) {
@@ -369,7 +369,7 @@ export function explain(a, s, opts = {}) {
     const what = [a.cur && a.cur.kn >= 0.1 ? 'strøm' : '', a.mode !== 'motor' && leeway(t.twa) >= 1 ? 'avdrift' : ''].filter(Boolean).join(' og ');
     if (n >= 2 && what) out.push(`${cap(what)} setter deg ca. ${n}° mot ${drift > 0 ? 'styrbord' : 'babord'}: baugen må peke ca. ${fmtDeg(t.heading)} for å holde ${crs(a)} over grunn.`);
     const hint = nudge(a);
-    if (hint) out.push(`${hint}. Kursen i rådet er kurs over grunn, den samme som «Kurs (COG)» viser – styr til de to er like.`);
+    if (hint) out.push(`${hint}. Kursen i rådet er kurs over grunn, den samme som GPS-en måler. Den står nederst («Nå …»): styr til de to er like.`);
   };
   const blockedWhy = () => {
     out.push(`Rett kurs mot punktet (${fmtDeg(a.btw)}) går over grunt vann eller land om ${fmtNm(a.blocked.nm)} ifølge dybdedataene. Ruten er sjekket langs rutelinjen, ikke herfra.`);

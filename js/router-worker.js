@@ -19,6 +19,7 @@ const MAX_TILES = 64;
  * ikke ser land og grunner, og filen hentes på nytt neste gang den trengs.
  */
 const STALL_MS = 15000;
+const NO_DATA = 'Fikk ikke hentet dybdedata. Prøv igjen når du har dekning.';
 async function bytes(url, error) {
   const stop = new AbortController();
   let timer = 0;
@@ -39,7 +40,7 @@ async function bytes(url, error) {
 
 async function loadIndex() {
   if (index) return index;
-  index = JSON.parse(new TextDecoder().decode(await bytes('../data/depth/index.json', 'Fant ikke dybdedata')));
+  index = JSON.parse(new TextDecoder().decode(await bytes('../data/depth/index.json', NO_DATA)));
   index.set = new Set(index.tiles);
   return index;
 }
@@ -55,7 +56,7 @@ function tile(level, key) {
   if (tiles.has(k)) { const p = tiles.get(k); tiles.delete(k); tiles.set(k, p); return p; } // sist brukt sist
   const p = !index.set.has(key) ? Promise.resolve(null) : (async () => {
     // Dataversjonen står i adressen: flisene ligger i et eget lager på enheten (se sw.js) og hentes bare på nytt når den endres
-    const packed = await bytes(`../data/depth/${level}/${key}.bin.gz?v=${index.version}`, 'Kunne ikke hente dybdedata');
+    const packed = await bytes(`../data/depth/${level}/${key}.bin.gz?v=${index.version}`, NO_DATA);
     const stream = new Response(packed).body.pipeThrough(new DecompressionStream('gzip'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   })();
@@ -180,6 +181,25 @@ function nearestFree(win, x, y, r = 80) {
   return null;
 }
 
+const QUAY_M = 60; // brygga selv: så nær stedet regnes ikke land med
+/** Går den rette streken fra farbart vann (a) til stedet (b) over land? */
+function overLand({ meta, data }, a, b) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(len * 2);
+  for (let i = 0; i < n && len * meta.cellM * (n - i) / n > QUAY_M; i++) {
+    const x = Math.round(a.x + (b.x - a.x) * i / n), y = Math.round(a.y + (b.y - a.y) * i / n);
+    if (data[y * meta.width + x] === 255) return true;
+  }
+  return false;
+}
+
+/** Er det land innen 100 m fra stedet (brygge, strand)? Ellers er det en grunne ute i sjøen. */
+function byShore({ meta, data }, l) {
+  const r = Math.max(1, Math.round(100 / meta.cellM));
+  for (let y = Math.max(0, l.y - r); y <= Math.min(meta.height - 1, l.y + r); y++)
+    for (let x = Math.max(0, l.x - r); x <= Math.min(meta.width - 1, l.x + r); x++) if (data[y * meta.width + x] === 255) return true;
+  return false;
+}
+
 /** Er linja mellom to celler fri? */
 function lineFree(win, ax, ay, bx, by) {
   const n = Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2) || 1;
@@ -300,18 +320,19 @@ async function solve(level, start, end, cfg, weather, depart) {
     const win = makeWindow(g, 0, 0, meta.width - 1, meta.height - 1, minDm, buffer);
     const s0 = nearestFree(win, lsc.x, lsc.y, level === 'c' ? 40 : 80);
     const e0 = nearestFree(win, lec.x, lec.y, level === 'c' ? 40 : 80);
-    if (!s0) return { ok: false, error: 'Fant ikke farbart vann innen 2 km fra startpunktet. Ligger det langt inne på land? Hold fingeren på sjøen der du vil starte, og velg «Legg til punkt».' };
-    if (!e0) return { ok: false, error: 'Målet ligger på land eller for langt fra farbart vann. Hold fingeren på sjøen der du vil, og velg «Seil hit» på nytt.' };
+    if (!s0) return { ok: false, error: 'Fant ikke farbart vann innen 2 km fra der turen starter. Hjemmehavna settes under «Innstillinger».' };
+    if (!e0) return { ok: false, error: 'Målet ligger på land, for langt fra farbart vann. Trykk på sjøen der du vil.' };
     const res = astar(win, s0, e0, ax, ay, meta, cfg, weather, depart);
     if (res) {
       const pts = simplify(win, res.path).map(([x, y]) => toLatLng(meta, x, y));
-      const notes = [];
-      if (s0.d > 0) notes.push(`Startpunktet ligger i grunt vann eller for nær land – beregningen starter ${Math.round(s0.d * meta.cellM)} m unna.`);
-      if (e0.d > 0) notes.push(`Målet ligger i grunt vann eller for nær land – ruten ender ${Math.round(e0.d * meta.cellM)} m unna.`);
+      // Endene: hvor langt det er mellom stedet og farbart vann (0 = stedet ligger i farbart vann), om streken dit går over land,
+      // og om stedet ligger ved land
+      const gap = (c, l) => ({ m: Math.round(c.d * meta.cellM), land: c.d > 0 && overLand(g, c, l), shore: c.d > 0 && byShore(g, l) });
+      const from = gap(s0, lsc), to = gap(e0, lec);
       const wps = [{ lat: start.lat, lng: start.lng }, ...pts.slice(s0.d > 0 ? 0 : 1, e0.d > 0 ? pts.length : -1), { lat: end.lat, lng: end.lng }];
-      return { ok: true, wps, pts, hours: res.hours, explored: res.explored, notes };
+      return { ok: true, wps, pts, hours: res.hours, explored: res.explored, from, to, notes: [] };
     }
-    lastErr = 'Fant ingen farbar rute mellom punktene med denne dypgangen og avstanden fra land.';
+    lastErr = 'Fant ingen farbar vei dit med dypgangen og avstanden fra land du har satt.';
   }
   return { ok: false, error: lastErr };
 }
@@ -325,18 +346,16 @@ async function route(msg) {
 
   // Lang tur: midtdelen på grovt rutenett (ca. 100 m), endene på fint rutenett
   const coarse = await solve('c', start, end, cfg, weather, depart);
-  if (!coarse.ok) return coarse.tooBig ? { ok: false, error: 'Turen er for lang til å beregnes i ett. Del den opp med et punkt underveis.' } : coarse;
+  if (!coarse.ok) return coarse.tooBig ? { ok: false, error: 'Turen er for lang til å regnes ut i ett. Velg et sted på veien dit først.' } : coarse;
   const P = coarse.pts;
   const notes = ['Lang tur: midtdelen er beregnet på et grovere rutenett (ca. 100 m), så trange sund er unngått der.'];
-  if (P.length < 4) return { ...coarse, notes: [...notes, ...coarse.notes] };
+  if (P.length < 4) return { ...coarse, notes };
   const p1 = P[1], p2 = P[P.length - 2];
   const a = await solve('f', start, p1, cfg, weather, depart);
   const b = await solve('f', p2, end, cfg, weather, depart + coarse.hours * 3.6e6 * 0.8);
   const head = a.ok ? a.wps.slice(0, -1) : [coarse.wps[0], ...P.slice(0, 1)];
   const tail = b.ok ? b.wps.slice(1) : [...P.slice(-1), coarse.wps[coarse.wps.length - 1]];
-  if (a.ok) notes.push(...a.notes.filter(n => n.startsWith('Start')));
-  if (b.ok) notes.push(...b.notes.filter(n => n.startsWith('Målet')));
-  return { ok: true, wps: [...head, ...P.slice(1, -1), ...tail], hours: coarse.hours, notes };
+  return { ok: true, wps: [...head, ...P.slice(1, -1), ...tail], hours: coarse.hours, from: (a.ok ? a : coarse).from, to: (b.ok ? b : coarse).to, notes };
 }
 
 function astar(win, s0, e0, ax, ay, meta, cfg, weather, depart) {
