@@ -105,12 +105,12 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 ## Trinn 8: lær å seile
 
 **Slagene underveis**
-- Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
+- Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, med rundt 25 m fritt vann til hver side (unntatt helt inne ved punktet), og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
 - Sikksakken før avreise regnes ut på samme måte som rådene underveis: antall slag og stedene de kommer, er det appen kommer til å be om. Rådet starter på den samme baugen.
 - Få, lange slag: ligger laylinen like utenfor korridoren rundt ruten, seiles baugen helt dit (inntil halvannen bredde), i stedet for å slå ved kanten og én gang til rett før punktet. Det gjelder bare når siste baug inn til punktet er sjekket og fri.
 
 **Med vinden bakfra**
-- Kommer vinden rett bakfra, foreslår appen å seile litt på skrå (inntil ca. 160° fra vinden) og jibbe underveis. Da står begge seilene fulle, bommen ligger tryggere, og turen tar omtrent like lang tid. I trange sund og på etapper under 0,3 nm går rådet rett fram, og forklaringen sier hvorfor.
+- Kommer vinden rett bakfra, foreslår appen å seile litt på skrå (inntil ca. 160° fra vinden) og jibbe underveis. Da står begge seilene fulle, bommen ligger tryggere, og turen tar omtrent like lang tid. I trange sund og på etapper under 0,3 nm går rådet rett fram, og forklaringen sier hvorfor. Det samme like før et punkt, når det ellers ville blitt to jibber rett etter hverandre.
 - En jibb varsles også når kursen bare skal endres noen få grader: går vinden over på den andre siden av hekken, går bommen over. Hvilken side seilene står på, regnes ut fra kursen gjennom vannet, så strømmen ikke skjuler en jibb.
 - Må båten slå eller jibbe ved neste punkt, sier rådet fra inntil halvannet minutt før.
 
@@ -134,6 +134,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - Seiler båten så høyt den kan, viser kursen hvor vinden egentlig kommer fra. Sier begge baugene det samme, retter appen vindretningen selv og sier fra. «Bruk varselet igjen» går tilbake.
 - Har båten bare seilt på den ene baugen, kan det like gjerne være trimmen. Da foreslår appen vinden med en knapp, og du bestemmer. Går båten høyere enn seil tillater, går den trolig for motor, og vinden blir ikke rettet.
 - Kommer båten ikke opp på kursen rett mot punktet, retter appen vinden etter et minutt, eller med en gang hvis det er grunt forut på kursen båten faktisk holder.
+- En rettet vind gjelder i tre timer og tre nautiske mil fra der den ble rettet. Seiler båten videre høyere enn varselet tillater, stemmer den fortsatt, og da følger den båten.
 - Ligger båten for lavt på begge baugene, er det ikke vinden som er feil: da sier appen at du kan seile høyere.
 
 **Planlegging hjemmefra**
@@ -226,7 +227,7 @@ npm run sim                    # 120 tilfeldige seilaser der et mannskap følger
 Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går (unntatt `update.cjs`, som starter sin egen).
 Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.
 
-Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, og om det blir like mange slag som planlagt. Varianter, som også kan kombineres:
+Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, om det blir like mange slag som planlagt, hvor ofte det kommer to svinger på under 45 sekunder, hvor lenge «nå» blir stående, og hvor lenge båten er nærmere enn ca. 13 m fra en grunne. Varianter, som også kan kombineres:
 
 | Flagg | Hva som er annerledes |
 |---|---|

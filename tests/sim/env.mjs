@@ -256,3 +256,6 @@ export function view() {
 }
 /** Ligger posisjonen på for grunt vann (under 2,25 m) eller land i dybdedataene? */
 export const shallow = async p => (await ask({ type: 'rays', origin: p, minDepth: 2.25, rays: [{ brg: 0, maxNm: 0.01, fan: 0 }] })).inside;
+/** Det samme, og om det er for grunt eller land et sted innen ca. 13 m (en halv rute i dybdedataene) fra posisjonen. */
+const ROUND = Array.from({ length: 16 }, (_, i) => ({ brg: i * 22.5, maxNm: 0.0067, fan: 0 }));
+export const around = async p => { const r = await ask({ type: 'rays', origin: p, minDepth: 2.25, rays: ROUND }); return { shallow: r.inside, close: r.inside || r.rays.some(x => x.nm != null) }; };

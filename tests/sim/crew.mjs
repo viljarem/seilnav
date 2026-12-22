@@ -12,7 +12,7 @@
 //
 // opts.real: vinden kommer i virkeligheten fra en annen kant enn varslet. Da kan ikke båten alltid holde kursen i
 // rådet: mannskapet styrer så nær den som seilene tillater (48° fra den virkelige vinden over grunn).
-import { $, gps, tick, move, view, shallow } from './env.mjs';
+import { $, gps, tick, move, view, shallow, around } from './env.mjs';
 import { bearing, distanceNm, angleDiff } from '../../js/nav.js';
 import { leeway } from '../../js/polar.js';
 import { clearTack } from '../../js/sailing.js';
@@ -31,7 +31,7 @@ export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'n�
 export async function practise(t, opts = {}) {
   const out = { end: 'tid ute', pos: null, boards: 0, toasts: [], secs: 0, real: 0, over: '', turns: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
   let last = '', lastMain = null, lastKind = null, press = null, side = '';
-  const gybe = gybeWatch(out);
+  const gybe = gybeWatch(out), turns = turnWatch(out);
   for (let i = 0; i < 24000 && out.secs < 9000; i++) { // 100 ms om gangen foran skjermen
     const was = t.drill.t;
     await tick(t, 100); out.real += 0.1;
@@ -46,7 +46,7 @@ export async function practise(t, opts = {}) {
     } else press = null;
     if (d.t === was) continue; // klokka på sjøen står (eller går sakte)
     out.secs = Math.round((d.t - d.t0) / 1000);
-    gybe(b.hdg, v, t.assist, !d.power);
+    gybe(b.hdg, v, t.assist, !d.power); turns(v);
     if (v.alert) out.alerts++;
     if (d.power && t.route.mode !== 'motor') out.tight++;
     const s = (/(styrbord|babord) halse/.exec(v.tag) || [])[1] || '';
@@ -88,6 +88,27 @@ export function gybeWatch(out) {
 }
 
 /**
+ * Følger med på «Slå nå» og «Jibb nå». out.pairs = to svinger etter hverandre på under 45 s (et mannskap på to rekker knapt å
+ * bli ferdig med den ene), out.longest = så mange sekunder det samme rådet sto på det lengste. Mannskapet gjør som det blir
+ * bedt om med en gang, så rådet skal bli borte igjen.
+ */
+export function turnWatch(out) {
+  let l = null;
+  Object.assign(out, { pairs: 0, pairsAt: [], longest: 0 });
+  return v => {
+    const m = /^(Slå|Jibb|Skift baug) nå – styr (\d+)°/.exec(v.main);
+    if (!m) return;
+    const c = +m[2], same = l && turn(c, l.c) < 14;
+    if (same && out.secs - l.to <= 10) l.to = out.secs;
+    else {
+      if (l && !same && out.secs - l.to < 45) { out.pairs++; if (out.pairsAt.length < 3) out.pairsAt.push(`${l.s}–${l.to} s «${l.main}» (${l.sub.slice(0, 45)}) → ${out.secs} s «${v.main}» (${v.sub.slice(0, 45)})`); }
+      l = { s: out.secs, to: out.secs, c, main: v.main, sub: v.sub };
+    }
+    out.longest = Math.max(out.longest, l.to - l.s);
+  };
+}
+
+/**
  * Seiler fra `from` til appen ikke har mer å si. opts:
  *  kn (fart gjennom vannet, standard 5,1), maxSecs, verbose, each(v, out) kalles hvert sekund med det appen viser,
  *  noise: tilfeldig tall-funksjon → GPS med støy (posisjon ±3 m, kurs ±4°, fart ±0,3 kn), og et slag koster tid og fart.
@@ -96,10 +117,11 @@ export function gybeWatch(out) {
  *           lee: avdrift i forhold til det appen regner med (standard 1,25), motor: ingen avdrift.
  *  turns: båten bruker tid på å svinge (8° i sekundet) og mister fart i svingen, slik den gjør i virkeligheten.
  *  real: { dir } = der vinden virkelig kommer fra. close: så nær den kommer mannskapet over grunn (standard 48°). useWind: mannskapet trykker «Bruk vind fra …» når knappen vises.
- * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, alerts, tight, hints, toasts, log, hist }.
+ * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, close (sekunder nærmere enn
+ * ca. 13 m fra for grunt vann eller land), alerts, tight, hints, toasts, log, hist }, og det gybeWatch og turnWatch teller.
  */
 export async function follow(t, from, opts = {}) {
-  const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
+  const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], close: 0, closeAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
   let rerouted = -999;
   const kn = opts.kn || 5.1, rnd = opts.noise || null;
   const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.707; };
@@ -107,7 +129,7 @@ export async function follow(t, from, opts = {}) {
   let side = null, told = cog; // halsen mannskapet seiler på, og kursen i rådet det følger
   let way = null; // turns: dit baugen (eller kursen over grunn) peker akkurat nå
   let hdg = null, trim = 0, trimmed = -999; // kompass: kursen som styres, og det mannskapet har lagt til etter hint fra appen
-  const gybe = gybeWatch(out);
+  const gybe = gybeWatch(out), turns = turnWatch(out);
   while (out.secs < (opts.maxSecs || 6000)) {
     const w = view();
     if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
@@ -198,9 +220,11 @@ export async function follow(t, from, opts = {}) {
     out.secs++;
     const v = view();
     if (v.alert) out.alerts++;
-    if (out.secs % 3 === 0 && await shallow(out.pos)) {
-      out.aground++;
-      if (out.agroundAt.length < 4) out.agroundAt.push({ s: out.secs, lat: +out.pos.lat.toFixed(5), lng: +out.pos.lng.toFixed(5), main: v.main, sub: v.sub, alert: v.alert });
+    turns(v);
+    if (out.secs % 3 === 0) {
+      const q = await around(out.pos), here = { s: out.secs, lat: +out.pos.lat.toFixed(5), lng: +out.pos.lng.toFixed(5), main: v.main, sub: v.sub, alert: v.alert };
+      if (q.shallow) { out.aground++; if (out.agroundAt.length < 4) out.agroundAt.push(here); }
+      if (q.close) { out.close += 3; if (!out.closeAt.length || out.secs - out.closeAt[out.closeAt.length - 1].s > 60) out.closeAt.push(here); }
     }
     const line = `${v.main} | ${v.sub}${v.note ? ' | MERKNAD: ' + v.note : ''}${v.alert ? ' | VARSEL: ' + v.alert : ''}`;
     const shownCog = opts.compass ? `${Math.round(hdg ?? cog)}° på kompasset${byWind ? ' (etter vinden)' : trim ? ` (${trim > 0 ? '+' : ''}${trim})` : ''}` : `${cog}°`;

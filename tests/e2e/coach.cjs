@@ -12,8 +12,8 @@ const seen = page => page.evaluate(() => {
   const free = q => !!q && q.top >= m.top && q.bottom <= a.top + 1 && q.left >= m.left && q.right <= m.right;
   return { boat: free(b), turn: free(t), label: free(l), panel: Math.round(a.height), slider: !!r('.wxbar'), dashed: document.querySelectorAll('.leaflet-overlay-pane path[stroke-dasharray="7 8"]').length };
 });
-async function start(opts) {
-  const app = await open({ clock: true, view: { lat: DEST.lat, lng: DEST.lng, zoom: 13 }, ...opts });
+async function start({ dest = DEST, ...opts }) {
+  const app = await open({ clock: true, view: { ...dest, zoom: 13 }, ...opts });
   await app.gps(START.lat, START.lng, { kn: 0 }); await tick(app, 800);
   await sailTo(app);
   await app.page.click('#rt-nav');
@@ -99,6 +99,33 @@ async function start(opts) {
   pos = await sail(app, pos, 342, 5, 110);
   v = await view(page);
   check('har du valgt varselet igjen, retter ikke appen det med en gang', !Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), v.main);
+  await done(app, true);
+
+  console.log('Den rettede vinden følger båten');
+  // Rettet til 30° for snart tre timer siden, og snart tre nautiske mil herfra. Båten seiler høyere enn varselet (10°) tillater
+  const fixed = { on: true, dir: 30, ms: 7, dirOnly: 'boat', at: Date.now() - 2.94 * 3600e3, set: Date.now() - 2.94 * 3600e3, lat: START.lat - 2.8 / 60, lng: START.lng };
+  app = await start({ wind: { dir: 10, ms: 7, gust: 10 }, storage: { 'settings.v1': { obsWind: fixed } } }); page = app.page;
+  v = await view(page);
+  check('vinden som ble rettet på forrige del av turen, er i bruk', Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), Object.keys(v.cells).join(', '));
+  const seenToasts = new Set();
+  pos = await sail(app, { ...START, lng: START.lng + 0.006 }, 342, 5, 330, async () => { const t = await text(page, '#toast'); if (t) seenToasts.add(t); });
+  v = await view(page);
+  check('… og også etter tre timer og tre nautiske mil, når seilasen viser at den stemmer', Object.keys(v.cells).some(k => /^Rettet vind/.test(k)), `${v.main} · ${[...seenToasts].join(' / ')}`);
+  await done(app, true);
+
+  console.log('Jibb med vinden nesten rett bakfra');
+  // En kort etappe seiles rett fram: her med vinden bare ca. 10° inn fra babord side. Båten kommer dit på den andre halsen
+  app = await start({ wind: { dir: 194, ms: 7, gust: 9 }, dest: { lat: START.lat + 0.0030, lng: START.lng + 0.0006 } }); page = app.page;
+  pos = await sail(app, { ...START }, 36, 5, 14);
+  v = await view(page);
+  const first = v.main, to = course(v);
+  let gone = null, back = 0;
+  for (n = 0; n < 75; n++) {
+    pos = await sail(app, pos, course(v) ?? to, 5, 1); v = await view(page);
+    if (/^Jibb nå/.test(v.main)) { if (gone != null) back++; } else if (gone == null) gone = n;
+  }
+  check('rådet ber om jibben', /^Jibb nå – styr/.test(first), first);
+  check('… og «Jibb nå» blir borte når båten har holdt den nye kursen en stund, og kommer ikke igjen', gone != null && gone <= 45 && back === 0, `borte etter ${gone} s, tilbake i ${back} s · ${v.main} · ${v.sub}`);
   await done(app, true);
 
   console.log('Mye vind med vinden bakfra');

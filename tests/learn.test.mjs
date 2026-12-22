@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { distanceNm, bearing, angleDiff, crossTrack, fmtDeg } from '../js/nav.js';
 import { analyze, headline, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
-import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER } from '../js/beat.js';
+import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, boardPad } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
 import { renderSchool, PART_IDS } from '../js/school.js';
-import { guessWind, lowness } from '../js/windguess.js';
+import { guessWind, lowness, confirms } from '../js/windguess.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} ventet ${b} ± ${tol}, fikk ${a}`);
 const S = { perf: 0.9, motorBelow: 3, motorSpeed: 6, sailSpeed: 5.5 };
@@ -66,13 +66,21 @@ test('slagplan i åpent farvann: når målet med få slag, og holder seg ved rut
   checkZigzag(A, r.path, PORT, STB, NORTH);
   assert.ok(out(r) <= 0.4 * OVER + 0.01, 'innenfor halvannen bredde av korridoren');
   // Siste baug fra laylinen er stengt av land (strålen med klaring): da slår båten ved kanten av korridoren, og trenger ett slag til
-  const shut = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg, cast: async (o, rays) => rays.map(x => ({ nm: x.pad ? 0.1 : null })) });
+  const shut = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg, cast: async (o, rays) => rays.map(x => ({ nm: x.pad === 2 ? 0.1 : null })) });
   assert.ok(shut.complete);
   checkZigzag(A, shut.path, PORT, STB, NORTH);
   assert.ok(out(shut) <= 0.41, 'innenfor korridoren');
   assert.deepEqual([r.path.length, shut.path.length], [4, 5]);
   const last = distanceNm(r.path[2], r.path[3]), stub = distanceNm(shut.path[3], shut.path[4]);
   assert.ok(last > 0.5 && stub < 0.25, `ingen kort stubb til slutt: ${last.toFixed(2)} mot ${stub.toFixed(2)} nm`);
+});
+
+test('slagplan: baugene skal ha fritt vann også til sidene, unntatt helt inne ved punktet', async () => {
+  const seen = [];
+  const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, cast: async (o, rays) => { seen.push(...rays.filter(x => x.fan > 0)); return rays.map(() => ({ nm: null })); } });
+  assert.ok(r.complete && seen.length >= 2);
+  assert.ok(seen.every(x => x.pad === BOARD_PAD) && BOARD_PAD >= 1, 'minst én rute (25 m) til hver side');
+  assert.deepEqual([boardPad(0.5), boardPad(0.02), boardPad(0.04), boardPad(0.04, true)], [BOARD_PAD, 0, BOARD_PAD, 0]);
 });
 
 test('slagplan med land på begge sider: hver baug stopper før land', async () => {
@@ -241,6 +249,15 @@ test('vinden ut fra kursene på bidevind: feil i varselet, eller lav seiling?', 
   assert.equal(guessWind(0, at('port', 20, true, 60), at('stb', 0, false, 2)).sure, false);
   assert.equal(guessWind(0, at('port', 20, true, 10), at('stb', 0, false, 2, 59.9)).sure, false);
   assert.equal(guessWind(0, at('port', 2, false)).dir, null);
+});
+
+test('en rettet vind gjelder så lenge båten seiler høyere enn varselet tillater', () => {
+  // Varslet 10°, rettet til 30°
+  assert.equal(confirms(342, 30, 10), true, 'styrbord halse, 28° fra den varslede vinden: det går ikke om varselet er riktig');
+  assert.equal(confirms(78, 30, 10), false, 'babord halse går like godt i begge');
+  assert.equal(confirms(322, 30, 10), false, 'så lavt seiler båten når varselet er riktig');
+  assert.equal(confirms(5, 30, 10), false, 'for høyt i begge: båten går for motor');
+  assert.equal(confirms(38, 350, 10), true, 'over nord, dreid den andre veien');
 });
 
 test('lav seiling på begge baugene: rådet er å stramme og styre høyere, ikke å endre vinden', () => {

@@ -39,6 +39,15 @@ export function heldCourse(samples, now, ms = 20000, since = 0) {
 export const lowness = (side, wind, dir) => (side === 'stb' ? -1 : 1) * angleDiff(wind, dir);
 
 /**
+ * Stemmer en rettet vind fortsatt? Ja, når båten seiler høyere enn den kunne gjort i vinden fra varselet, men ikke høyere
+ * enn den rettede vinden tillater. (Med vind på 48° til siden: den ene av baugene viser alltid forskjellen.)
+ */
+export const confirms = (cog, wind, forecast) => {
+  const tooHigh = from => Math.abs(angleDiff(cog, from)) < CLOSE_COG - SHIFT_ON;
+  return tooHigh(forecast) && !tooHigh(wind);
+};
+
+/**
  * wind = retningen det regnes med nå. mine = baugen båten er på, other = den siste på den andre halsen (eller null):
  *  { side: 'stb'|'port', dir: vinden baugen tyder på, exact, t, lat, lng }
  *  exact: båten lå minst 5° fra kursen i rådet. Ellers holdt den bare tallet i rådet, og kunne kanskje gått høyere –

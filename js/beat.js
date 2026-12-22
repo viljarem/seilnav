@@ -9,6 +9,9 @@ import { distanceNm, bearing, crossTrack } from './nav.js';
 
 const RAD = Math.PI / 180;
 
+export const BOARD_PAD = 1;                  // fritt vann til siden for en baug, i ruter på 25 m. Med bare ren linje gikk noen baug så nær en grunne at rådet vippet mellom «fri» og «grunt forut»
+/** … men går baugen i praksis rett inn til punktet, er det linjen selv som må være fri (punktet har sin egen avstand til land). */
+export const boardPad = (next, lastSaid = false) => (next < (lastSaid ? 0.045 : 0.03) ? 0 : BOARD_PAD);
 export const EXIT_NM = 0.12;                 // så mye fritt vann (ca. 220 m) må det være på neste baug for at det er verdt å slå dit
 export const EXIT_AT = [1, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125]; // punkter langs baugen (andel av det som gjenstår) der neste baug sjekkes
 export const HOLD_NM = 0.3;                  // ved laylinen: er neste baug stengt innen så langt (ca. 550 m), er det ikke verdt å slå ennå
@@ -93,14 +96,14 @@ export async function beatPlan({ from, to, first, second, leg = null, safe = 0.0
       const [l] = await look(p, [lastRay(ahead(p, X.cog, b.plan), Y.cog, b.next)]);
       if (l.nm != null || l.inside) b = boardPlan({ ...e, over: 1 }, X, x / X.sog, Y, y / Y.sog);
     }
-    const [r] = await look(p, [{ origin: p, brg: X.cog, maxNm: b.plan + 0.1, fan: 0.05 }]);
+    const [r] = await look(p, [{ origin: p, brg: X.cog, maxNm: b.plan + 0.1, fan: 0.05, pad: boardPad(b.next) }]);
     if (r.inside) return result(false);
     const room = r.nm == null ? Infinity : Math.max(0, r.nm - safe), land = room < b.plan;
     let nm = Math.min(room, b.plan);
     const need = land ? exitNeed(b.next) : layNeed(b.next, reach);
     if (need >= 0.02 && nm > 0) {
       const open = async at => {
-        const rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05 })));
+        const rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05, pad: BOARD_PAD })));
         return at.filter((d, i) => rs[i].nm == null && !rs[i].inside);
       };
       const here = await open(EXIT_AT.map(f => nm * f));

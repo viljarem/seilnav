@@ -51,6 +51,8 @@ gps(A.lat, A.lng, { kn: 0 }); await tick(t, 800);
 if (arg('--motor')) t.route.mode = 'motor';
 t.planTrip(B);
 for (let i = 0; i < 400 && (t.trip.busy || !t.trip.alts); i++) await tick(t, 250);
+// (Mannskapet starter først når sikksakken er ferdig tegnet. Ellers avhenger første baug av hvor fort maskinen regner.)
+for (let i = 0; i < 400 && t.trip.alts && t.tackInfo.length !== t.route.wps.length - 1; i++) await tick(t, 250);
 const sum = { seed: seedNo, wind: `${windDir}°/${windMs}`, ...(current ? { current: `${current.to}°/${(current.ms * 1.943844).toFixed(1)} kn` } : {}), A: [+A.lat.toFixed(4), +A.lng.toFixed(4)], B: [+B.lat.toFixed(4), +B.lng.toFixed(4)], wps: t.route.wps.length };
 if (!t.trip.alts) { console.log(JSON.stringify({ ...sum, end: 'ingen rute: ' + $('br-status').textContent.slice(0, 80) })); process.exit(0); }
 const drill = arg('--drill');
@@ -85,7 +87,7 @@ const r = drill ? await practise(t, { wait: () => 1 + 2 * noise(), verbose: arg(
 // Råd som vipper: A → B → A innen 12 sekunder. Uten støy sammenlignes hele rådet, med støy typen råd (kursen flytter seg da litt hele tiden).
 const h = arg('--noise') ? r.kinds.map(x => ({ ...x, main: x.k })) : r.hist, flips = [];
 for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
-console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), asPlan, planned, sailed, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
+console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), asPlan, planned, sailed, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), close: r.close, closeAt: (r.closeAt || []).slice(0, 2), pairs: r.pairs, pairsAt: r.pairsAt, longest: r.longest, alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
   gybes: r.gybes, ready: r.ready, silent: r.silent, silentAt: r.silentAt, hints: r.hints, hintSecs: r.hintSecs, ...(shift ? { shift, asked: r.asked } : {}), adopted: r.toasts.filter(x => /Rådet er rettet/.test(x)).map(x => x.replace(/^.*trolig fra |\. Rådet.*$/g, '')),
   ...(drill ? { turns: r.turns, real: Math.round(r.real), over: r.over } : {}), subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
 process.exit(0);

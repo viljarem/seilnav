@@ -7,9 +7,9 @@ import { ensure, cached, usable, nearest, fetchedAt, freezeWeather, windAt, ocea
 import { tides, levelNow } from './tide.js';
 import { nowMs, setClock } from './clock.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnFor, clearTack, turnWord, hardGybe, MAX_TWA, RUN_LEG_NM, NOW_LAND_S } from './sailing.js';
-import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay } from './beat.js';
+import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
-import { guessWind, heldCourse, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
+import { guessWind, heldCourse, confirms, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
 import { sunTimes, lightAt } from './sun.js';
 import { TWA as POLAR_TWA } from './polar.js';
@@ -1252,8 +1252,10 @@ function updateNav() {
       const advice = () => {
         const a = analyze(fix, tgt, cond.wind, cond.cur, legCfg(nav.idx), onCourse ? boat.cog : null, assist && assist.idx === nav.idx ? assist.mode : null, tack);
         // Siste baug med vinden bakfra går forbi et punkt underveis på inntil ca. 80 m hold (se lastStub i sailing.js).
-        // Det skal ikke en jibb til for de siste metrene: båten holder kursen til punktet er på tvers.
-        if (a.mode === 'direct' && a.turn === 'jibbe' && a.dist < 0.1 && !isLast && lastSaid.idx === nav.idx && lastSaid.side !== a.side && now - lastSaid.t < 5000) Object.assign(a, { turn: null, side: lastSaid.side, past: shown.course });
+        // Det skal ikke en jibb til for de siste metrene: båten holder kursen til punktet er på tvers. Det samme de siste 75 m
+        // når vinden er nesten rett bakfra: der svinger peilingen til punktet fort over på den andre siden av vinden.
+        const said = lastSaid.idx === nav.idx && lastSaid.side !== a.side && now - lastSaid.t < 5000;
+        if (a.mode === 'direct' && a.turn === 'jibbe' && !isLast && ((said && a.dist < 0.1) || (a.dist < 0.04 && shown.idx === nav.idx))) Object.assign(a, { turn: null, side: tack || lastSaid.side, past: shown.course });
         a.idx = nav.idx; a.observed = cond.observed; a.forecast = cond.forecast; a.age = cond.age; a.far = cond.far;
         // Er etappen krysset, er «rett kurs» på samme etappe siste baug inn mot punktet (se headline)
         if (a.mode === 'tack') beat = nav.idx;
@@ -1342,6 +1344,7 @@ let beat = -1; // etappen det sist ble krysset på
 // hvilken side den står på nå. Kursen alene sier det ikke når vinden kommer nesten rett bakfra. Den siste sikre halsen
 // gjelder derfor til båten tydelig har vinden inn fra den andre siden: straks når rådet har bedt om svingen, ellers
 // etter noen sekunder. null for motor, og når båten har ligget stille en stund.
+const DONE_MS = 25000; // så lenge får mannskapet på en jibb som ikke synes på kursen
 let halse = { side: null, t: 0, other: 0 }; // t = sist den var sikker, other = siden når kursen har vist den andre halsen
 function sailedTack(wind, cur) {
   const now = nowMs();
@@ -1350,6 +1353,11 @@ function sailedTack(wind, cur) {
   // Seiler båten rett fram med vinden bakfra (a.run), svinger kursen litt til begge sider. Bommen står da der den er til
   // rådet ber om en jibb, eller til kursen er langt over på den andre siden.
   const running = !!(halse.side && assist && assist.mode === 'direct' && assist.run);
+  // Rådet ba om en jibb til en kurs nesten rett bakfra. Om bommen er kommet over, synes ikke på den. Har båten holdt kursen i
+  // rådet en stund, regnes jibben som gjort – ellers ble «Jibb nå» stående helt til punktet var nådd.
+  const ask = halse.side && latch && latch.hl.side && latch.hl.side !== halse.side && now - latch.t < 40000 && now - latch.from > DONE_MS && !boat.stale ? latch : null;
+  const kept = ask && (boat.sog ?? 0) > 1 ? heldCourse(boat.samples, boat.ts, 12000, ask.from) : null;
+  if (kept && Math.abs(angleDiff(kept.cog, ask.hl.turnTo)) < 6) { halse = { side: ask.hl.side, t: now, other: 0 }; return halse.side; }
   const side = wind && (boat.sog ?? 0) > 1 && boat.cog != null && !boat.stale ? clearTack(waterCourse(boat.cog, boat.sog, cur), wind.dir, running ? 15 : undefined) : null;
   if (!side) { if (running) halse.t = now; return halse.side; }
   if (side !== halse.side) {
@@ -1378,7 +1386,12 @@ function gybeSpace(idx, x, y) {
   const free = r => (r.inside ? 0 : r.nm == null ? Infinity : Math.max(0, r.nm - safeNm()));
   const nm = free(x) + free(y), now = nowMs(), n = narrow[idx];
   if (nm < GYBE_ROOM_NM) narrow[idx] = { on: true, t: now, hold: 0, open: 0 };
-  else if (n && n.on) { n.open = nm >= GYBE_FREE_NM ? n.open + 1 : 0; if (n.open >= 2 && now - n.t >= n.hold) n.on = false; }
+  else if (n && n.on) {
+    n.open = nm >= GYBE_FREE_NM ? n.open + 1 : 0;
+    // (Så nær punktet at en etappe på det som er igjen, ville vært seilt rett fram: da begynner den ikke å jibbe igjen.)
+    const close = idx === nav.idx && boat.pos && distanceNm(boat.pos, route.wps[idx]) < RUN_LEG_NM;
+    if (n.open >= 2 && now - n.t >= n.hold && !close) n.on = false;
+  }
 }
 
 // ---------- Neste etappe: må båten slå eller jibbe ved punktet? ----------
@@ -1406,8 +1419,10 @@ function advise(a) {
   // Ligger den første baugen på den andre halsen (den er fri, den andre går mot land), må båten gjennom vinden for å komme i gang
   a.start = a.mode === 'tack' && !a.keptTack && !a.cornered && !a.shoalHere && !a.hold && halse.side && a.side !== halse.side && boat.cog != null
     ? turnFor(boat.cog, a.cog, a.wind.dir, halse.side, a.heading) : null;
-  // For trangt til å jibbe: rett fram langs ruten en stund
-  if (gybing(a) && a.cornered) narrow[nav.idx] = { on: true, t: nowMs(), hold: RUN_MS, open: 0 };
+  // For trangt til å jibbe: rett fram langs ruten en stund. Det samme når land eller grunt stopper baugen like før punktet, og
+  // rett kurs dit er fri: ellers ble det to jibber på et halvt minutt.
+  const r = ahead.res, straight = gybing(a) && a.landNm != null && a.dist < RUN_LEG_NM && r && r.idx === nav.idx && r.straight && r.straight.nm == null && !r.straight.inside;
+  if (gybing(a) && (a.cornered || straight)) narrow[nav.idx] = { on: true, t: nowMs(), hold: RUN_MS, open: 0 };
   a.toRun = gybing(a) && runs(nav.idx);
   if (a.mode === 'direct' && a.run) ran = { idx: nav.idx, t: nowMs() };
   lookPast(a);
@@ -1571,14 +1586,20 @@ function lookAhead() {
     // Kursen båten holder, fem minutter fram, i en vifte som tar høyde for at kursen ikke er helt stø.
     // Følger båten rutelinjen mot punktet, er linjen sjekket med sikkerhetsavstand: da ser vi smalt og bare fram
     // til punktet (der svinger ruten). Ellers varsles det stadig om land som ligger ved siden av ruten.
-    const onLeg = a && (a.mode === 'direct' || a.mode === 'motor') && !a.turn && a.xte != null && Math.abs(a.xte) < 0.02 && Math.abs(angleDiff(boat.cog, a.track ? a.track.cog : a.btw)) < 10;
+    // Det samme når båten er et stykke ute, og veien i rådet nettopp er målt fri med klaring på begge sider ('wide', 'aim'):
+    // et rødt varsel som blinker mens båten gjør akkurat det rådet sier, lærer den som seiler å overse varslene.
+    const was = ahead.res, way = a && was && was.idx === nav.idx && now - was.t < 12000 ? was[a.track ? 'aim' : 'wide'] : null;
+    const checked = a && a.xte != null && (Math.abs(a.xte) < 0.02 || (way && way.nm == null && !way.inside));
+    const onLeg = checked && (a.mode === 'direct' || a.mode === 'motor') && !a.turn && !a.blocked && Math.abs(angleDiff(boat.cog, a.track ? a.track.cog : a.btw)) < 10;
     const far = Math.min(0.8, Math.max(0.15, boat.sog * 5 / 60));
-    add('cog', { brg: boat.cog, maxNm: onLeg ? Math.max(0.05, Math.min(far, a.dist)) : far, fan: onLeg ? 0.03 : 0.07 });
+    // (På vei inn mot rutelinjen svinger kursen når båten kommer dit: da ses det bare så langt.)
+    const turnsIn = onLeg ? (a.track ? distanceNm(fix, a.track.pt) + 0.03 : a.dist) : Infinity;
+    add('cog', { brg: boat.cog, maxNm: Math.min(far, Math.max(0.05, turnsIn)), fan: onLeg ? 0.03 : 0.07 });
   }
   // Vinden nesten rett bakfra: er det plass til å seile på skrå her, og på neste etappe når den nærmer seg?
   const aft = side => norm360(a.wind.dir + (side === 'stb' ? -MAX_TWA : MAX_TWA));
-  if (a && a.mode === 'direct' && a.run && !shortLeg(nav.idx)) for (const side of ['stb', 'port']) add(side, { brg: aft(side), maxNm: 0.6, fan: 0.05 });
-  if (a && a.nextRun && a.dist < 0.35) { const tgt = route.wps[nav.idx]; for (const side of ['stb', 'port']) add('next' + side, { origin: { lat: tgt.lat, lng: tgt.lng }, brg: aft(side), maxNm: 0.6, fan: 0.05 }); }
+  if (a && a.mode === 'direct' && a.run && !shortLeg(nav.idx)) for (const side of ['stb', 'port']) add(side, { brg: aft(side), maxNm: 0.6, fan: 0.05, pad: BOARD_PAD });
+  if (a && a.nextRun && a.dist < 0.35) { const tgt = route.wps[nav.idx]; for (const side of ['stb', 'port']) add('next' + side, { origin: { lat: tgt.lat, lng: tgt.lng }, brg: aft(side), maxNm: 0.6, fan: 0.05, pad: BOARD_PAD }); }
   if (a && a.mode === 'tack') {
     out.gybing = gybing(a);
     // Begge baugene, sett fra baugen beregningen ville startet på (applyAhead kan ha byttet rekkefølgen):
@@ -1588,7 +1609,10 @@ function lookAhead() {
     const bp = boardPlan(a.edge, A, a.swapped ? a.hoursB : a.hoursA, B, a.swapped ? a.hoursA : a.hoursB);
     out.planNm = bp.plan; out.nextNm = bp.next;
     out.reach = reachNm(nav.idx, true);
-    add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05 });
+    if (out.gybing && a.dist < RUN_LEG_NM) add('straight', { brg: a.btw, maxNm: Math.max(0.03, a.dist - 0.04), fan: 0, pad: 1 });
+    // Et kort slag for å få litt mer klaring like før punktet er verre enn å seile inn til det
+    const side = out.gybing ? BOARD_PAD : boardPad(out.nextNm, a.lastSaid);
+    add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05, pad: side });
     // Forbi kanten av korridoren går baugen bare når siste baug inn mot punktet er fri (først med god klaring, se OVER)
     if (bp.past) {
       const [lat, lng] = project(fix, A.cog, bp.plan), s = toLay[A.side];
@@ -1597,8 +1621,8 @@ function lookAhead() {
     // Holder båten en litt annen kurs enn den beregnede (mer avdrift, vinden dreier, den som styrer): se også langs den.
     // Én grad er nok til at en grunne som ligger like ved siden av kursen i rådet, ligger rett forut på den båten holder.
     const held = a.keptTack ? heldCourse(boat.samples, boat.ts, 20000, board.t) : null, off = held ? Math.abs(angleDiff(held.cog, a.cog)) : 0;
-    if (off >= 0.5 && off < HELD_MAX) { out.heldCog = held.cog; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05 }); }
-    add('alt', { brg: out.altCog, maxNm: Math.min(3, out.nextNm + 0.1), fan: 0.05 });
+    if (off >= 0.5 && off < HELD_MAX) { out.heldCog = held.cog; add('held', { brg: held.cog, maxNm: Math.min(0.8, Math.max(0.15, (boat.sog ?? 0) * 5 / 60)), fan: 0.05, pad: side }); }
+    add('alt', { brg: out.altCog, maxNm: Math.min(3, out.nextNm + 0.1), fan: 0.05, pad: BOARD_PAD });
     // Blir det for trangt til å krysse: er veien tilbake til rutelinjen fri? (på skrå framover, og korteste vei)
     if (a.foot) {
       out.joinPt = a.join; add('join', { brg: bearing(fix, a.join), maxNm: distanceNm(fix, a.join), fan: 0, pad: 1 });
@@ -1623,7 +1647,7 @@ function lookAhead() {
     if (d > 0.06) add('next', { brg: bearing(fix, nx), maxNm: Math.min(2, d - 0.04), fan: 0, pad: 1 });
   }
   // Må båten slå eller jibbe for å seile rett mot punktet: er det fritt vann hele veien dit, med litt klaring?
-  if (a && needsTurnRay(a)) { out.turnCog = a.cog; add('turn', { brg: a.cog, maxNm: Math.min(2, a.dist - 0.04), fan: 0, pad: 1 }); }
+  if (a && needsTurnRay(a)) { out.turnCog = a.cog; add('turn', { brg: a.cog, maxNm: Math.min(2, a.dist - 0.04), fan: 0, pad: turnGiven() ? 0 : 1 }); }
   // Siste stykket inn: går det an å seile helt fram til målet?
   if (a && a.mode !== 'nowind' && nav.idx === route.wps.length - 1 && a.dist < APPROACH_NM) { out.destNm = a.dist; add('dest', { brg: a.btw, maxNm: a.dist, fan: 0 }); }
   if (!rays.length) { ahead.res = null; return; }
@@ -1662,14 +1686,14 @@ function lookAhead() {
     if (need >= 0.02 && usable <= (land ? 1 : 1.5)) {
       out.exitKind = land ? 'land' : 'lay';
       const pts = EXIT_AT.map(f => usable * f);
-      return rayCast(out.pos, pts.map(nm => { const [lat, lng] = project(out.pos, out.recCog, nm); return { origin: { lat, lng }, brg: out.altCog, maxNm: need, fan: 0.05 }; }), minDepth(), RAY_WAIT_MS)
+      return rayCast(out.pos, pts.map(nm => { const [lat, lng] = project(out.pos, out.recCog, nm); return { origin: { lat, lng }, brg: out.altCog, maxNm: need, fan: 0.05, pad: BOARD_PAD }; }), minDepth(), RAY_WAIT_MS)
         .then(r2 => { if (r2 && r2.ok) out.exits = r2.rays.map((ray, i) => ({ nm: pts[i], open: ray.nm == null && !ray.inside })); finish(); });
     }
     finish();
   }).catch(fail);
 }
 const RAY_WAIT_MS = 10000;             // så lenge ventes det på dybdedataene før appen sier at den ikke ser land og grunner
-const HELD_MAX = 32;                  // så mange grader fra baugen i rådet kan båten ligge (vinden er ikke alltid som varslet) og fortsatt seile den
+const HELD_MAX = 51;                  // så mange grader fra baugen i rådet kan båten ligge (vinden er ikke alltid som varslet) og fortsatt seile den (se onBoard i sailing.js)
 const safeNm = () => Math.max(settings.bufferM, 40) / 1852; // en baug ender en sikkerhetsavstand før det blir for grunt
 const SHORT_NM = 0.06;                // en baug kortere enn dette (ca. 110 m, 40 s) er det ikke verdt å slå for
 const APPROACH_NM = 0.25;             // så nær målet gir vi opp kursråd hvis siste stykket er grunt eller går over land
@@ -1687,6 +1711,10 @@ const turnRay = a => { const r = ahead.res; return r && r.turn && r.turnCog != n
 // Kommer det ikke noe svar på fem sekunder (dybdedataene lar seg ikke lese), gis rådet uten sjekken.
 // Ventetiden starter når svingen først trengs, og nullstilles når strålen kommer eller svingen ikke lenger trengs.
 let turnWait = 0;
+// Går linjen like forbi en grunne, er den fri i annenhver måling. Er den først funnet fri med klaring, og rådet har sagt «Slå nå»,
+// holder det derfor det neste halve minuttet at selve linjen er fri: midt i slaget skal ikke rådet snu.
+let turnOpen = { idx: -1, from: 0, t: 0 };
+const turnGiven = () => { const now = nowMs(); return turnOpen.idx === nav.idx && now - turnOpen.t < 12000 && now - turnOpen.from < 30000; };
 const waitForTurn = () => { const now = nowMs(); if (!turnWait) turnWait = now; return now - turnWait < 5000 ? 'wait' : false; };
 /**
  * Så nær et rutepunkt må båten for at det regnes som nådd. Ved målet: ankomstradien.
@@ -1950,6 +1978,7 @@ function applyAhead(a) {
     const t = turnRay(a);
     if (t) turnWait = 0;
     a.shut = !t ? waitForTurn() : t.nm != null || !!t.inside;
+    if (t && !a.shut) turnOpen = { idx: nav.idx, from: turnGiven() ? turnOpen.from : now, t: now };
     if (!a.shut) via = { idx: -1, t: 0 }; // fri med klaring: har rådet sagt «Slå nå», snur det ikke til «grunt i veien» når båten har slått
     if (a.shut === true && r.cog && r.cog.nm != null && Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 < 1) {
       // … og kursen båten holder, går også mot land: for trangt. Er veien tilbake til rutelinjen fri, er det rådet.
@@ -2020,7 +2049,7 @@ function remind(text) {
 
 // ---------- Seilassistent: panel og linjer i kartet ----------
 let assistLayer, assistOpen = false;
-let latch = null; // sist rådet var «slå nå» / «jibb nå»: { hl, idx, t }
+let latch = null; // sist rådet var «slå nå» / «jibb nå»: { hl, idx, t, from: da rådet kom }
 const OFF_ROUTE_NM = 0.25;
 const hm = t => new Date(t).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 /** Når noe skjedde: «kl. 14:05» i dag, ellers «i går kl. 22:10» eller «lørdag kl. 22:10». */
@@ -2052,7 +2081,7 @@ function renderAssist() {
   // I en jibb er det bare noen få grader mellom de to kursene: da er båten over først når vinden kommer inn fra den nye siden.
   const over = () => Math.abs(angleDiff(boat.cog, latch.hl.turnTo)) <= 25 && (!halse.side || halse.side === latch.hl.side);
   const wait = latch && latch.hl.turn === 'jibbe' ? (hardGybe(a.wind) ? 40000 : 20000) : 8000;
-  if (hl.turnTo != null) latch = { hl, idx: nav.idx, t: now };
+  if (hl.turnTo != null) latch = { hl, idx: nav.idx, t: now, from: latch && latch.hl.side === hl.side && now - latch.t < 5000 ? latch.from : now };
   else if (latch && latch.idx === nav.idx && now - latch.t < wait && (hl.plain || turning) && boat.cog != null && !over()) hl = latch.hl;
   else latch = null;
   if (drill) drill.hl = hl;
@@ -2218,6 +2247,7 @@ function watchSailing(a, hl) {
   const straight = a.mode === 'direct', beating = straight ? t.twa < 62 : a.maneuver === 'slå';
   const held = beating && (boat.sog ?? 0) >= 2 ? heldCourse(boat.samples, boat.ts, 40000, sailing.t) : null;
   if (!held || held.secs < 30 || held.spread > 10) { out.shift = sailing.shift; out.wide = sailing.wide; return out; }
+  if (a.observed && a.forecast != null && confirms(held.cog, a.wind.dir, a.forecast)) keepWind();
   const d = angleDiff(straight ? (a.track ? a.track.cog : a.btw) : a.cog, held.cog), low = t.side === 'stb' ? -d : d; // + = lavere (lenger fra vinden) enn rådet
   const mine = { side: t.side, dir: norm360(straight ? held.cog + (t.side === 'stb' ? CLOSE_COG : -CLOSE_COG) : a.wind.dir + d), exact: Math.abs(low) >= SHIFT_OFF, t: now, lat: boat.pos.lat, lng: boat.pos.lng };
   // På rett kurs sier kursen noe om vinden bare når båten ikke kommer opp på den
@@ -2242,6 +2272,17 @@ function watchSailing(a, hl) {
   }
   out.shift = sailing.shift; out.wide = sailing.wide;
   return out;
+}
+/**
+ * En rettet vindretning gjelder rundt stedet og tiden den ble rettet (se OBS_MS). Viser seilasen at den fortsatt stemmer,
+ * flyttes begge deler hit. Ellers gikk rådet tilbake til varselet midt på en lang tur, uten at vinden hadde endret seg.
+ */
+function keepWind() {
+  const o = settings.obsWind;
+  if (!o.dirOnly || (distanceNm(o, boat.pos) < 0.3 && nowMs() - o.at < 10 * 60e3)) return; // (ikke nødvendig å lagre for hver måling)
+  Object.assign(o, { lat: boat.pos.lat, lng: boat.pos.lng, at: nowMs() });
+  if (!drill) saveSettings(settings);
+  renderObsNote();
 }
 /** Appen retter vinden etter hvordan båten seiler, og sier fra om det. */
 function adoptWind({ dir, cog, low }) {

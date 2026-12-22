@@ -55,6 +55,7 @@ console.log(`${rows.length} seilaser${flags.length ? ' (' + flags.join(' ') + ')
   + ` · første baug som i planen: ${rows.filter(r => r.asPlan === true).length} av ${rows.filter(r => r.asPlan != null).length}`
   + ` · slag på etappene med sikksakk: ${zz.reduce((n, x) => n + x[0], 0)} i planen, ${zz.reduce((n, x) => n + x[1], 0)} seilt (samme antall på ${zz.filter(x => x[0] === x[1]).length} av ${zz.length} etapper)`
   + ` · jibber: ${sum('gybes')} varslet (${sum('ready')} med «gjør klar» først), ${sum('silent')} uten varsel`
+  + ` · to svinger på under 45 s: ${sum('pairs')} · lengste «nå»: ${Math.max(0, ...rows.map(r => r.longest || 0))} s · nærmere enn 13 m fra en grunne: ${sum('close')} s på ${rows.filter(r => r.close).length} turer`
   + ` · styrehint: ${sum('hints')} fulgt, vist i ${sum('hintSecs')} s · ${sum('boards')} baug · ${sum('mins')} min seilt`);
 // Med støy kan typen råd skifte et par ganger i et grenseland uten at det er en feil: da telles det, men felles ikke
 process.exit(!rows.length || aground.length || silent.length || broken.length || lost.length || (!noisy && flipped.length) ? 1 : 0);
