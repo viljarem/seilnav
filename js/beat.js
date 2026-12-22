@@ -17,12 +17,20 @@ export const exitNeed = nextNm => Math.min(EXIT_NM, Math.max(0, nextNm - 0.03));
 /** … og når det er laylinen som avslutter baugen: neste baug skal kunne seiles et godt stykke mot punktet. */
 export const layNeed = (nextNm, reach) => Math.min(HOLD_NM, Math.max(0, nextNm - reach));
 
+// Ligger laylinen like utenfor kanten av korridoren (innen halvannen bredde), seiles baugen helt dit. Ellers måtte båten slå
+// ved kanten, og så en gang til for en kort stubb rett før punktet: få, lange slag er best. Det gjelder bare når den siste
+// baugen, fra laylinen og inn til punktet, er sjekket og fri (se lastRay).
+export const OVER = 1.5;
+/** Strålen som sjekker siste baug (kurs brg) fra laylinen (origin) til punktet, nm unna. */
+export const lastRay = (origin, brg, nm, pad = 2) => ({ origin, brg, maxNm: Math.min(3, Math.max(0.02, nm - 0.04)), fan: 0, pad });
+
 /**
  * Under kryss: hvor langt baugen A skal seiles, og hvor lang neste baug (B) blir.
- * Baugen ender ved laylinen – eller før, ved kanten av korridoren rundt rutelinjen (edge = {W, legBrg, xte}). Ruten er
+ * Baugen ender ved laylinen – eller før, ved kanten av korridoren rundt rutelinjen (edge = {W, legBrg, xte, over}). Ruten er
  * sjekket mot grunner langs linjen, og sikksakken i kartet er tegnet i samme korridor: seiler båten hver baug helt til
  * laylinen, havner den fort en nautisk mil fra ruten, i farvann ingen har sjekket.
- * hA og hB er timer til laylinen på A, og timer på B etterpå. Gir { plan, next } i nm og edge = true når kanten kommer først.
+ * hA og hB er timer til laylinen på A, og timer på B etterpå. Gir { plan, next } i nm, edge = true når kanten kommer først,
+ * og past = true når baugen går forbi kanten for å nå laylinen.
  */
 export function boardPlan(edge, A, hA, B, hB) {
   const lay = A.sog * hA, full = B.sog * hB, e = edge;
@@ -30,9 +38,10 @@ export function boardPlan(edge, A, hA, B, hB) {
   if (!e || hB * 3600 < 60) return { plan: lay, next: full, edge: false };
   const side = c => Math.sin((c - e.legBrg) * RAD); // sideveis fart per nm seilt, + = mot styrbord for linjen
   const sA = side(A.cog), sB = side(B.cog);
-  const toEdge = Math.abs(sA) < 0.05 ? Infinity : Math.max(0, (sA > 0 ? e.W - e.xte : e.W + e.xte) / Math.abs(sA));
-  if (toEdge >= lay) return { plan: lay, next: full, edge: false };
-  return { plan: toEdge, next: Math.min(full, Math.abs(sB) < 0.05 ? Infinity : 2 * e.W / Math.abs(sB)), edge: true };
+  const out = w => (Math.abs(sA) < 0.05 ? Infinity : Math.max(0, (sA > 0 ? w - e.xte : w + e.xte) / Math.abs(sA))); // nm til båten er w ute
+  if (out(e.W) >= lay) return { plan: lay, next: full, edge: false };
+  if (out(e.W * (e.over || OVER)) >= lay) return { plan: lay, next: full, edge: false, past: true };
+  return { plan: out(e.W), next: Math.min(full, Math.abs(sB) < 0.05 ? Infinity : 2 * e.W / Math.abs(sB)), edge: true };
 }
 
 /** Punktet `nm` nautiske mil fra p i retning `cog`. */
@@ -78,7 +87,11 @@ export async function beatPlan({ from, to, first, second, leg = null, safe = 0.0
     }
     if (x <= STUB_NM) return result(false);
     const e = leg && { W: leg.W, legBrg: bearing(leg.a, leg.b), xte: crossTrack(leg.a, leg.b, p).xteNm };
-    const b = boardPlan(e, X, x / X.sog, Y, y / Y.sog);
+    let b = boardPlan(e, X, x / X.sog, Y, y / Y.sog);
+    if (b.past) {
+      const [l] = await look(p, [lastRay(ahead(p, X.cog, b.plan), Y.cog, b.next)]);
+      if (l.nm != null || l.inside) b = boardPlan({ ...e, over: 1 }, X, x / X.sog, Y, y / Y.sog);
+    }
     const [r] = await look(p, [{ origin: p, brg: X.cog, maxNm: b.plan + 0.1, fan: 0.05 }]);
     if (r.inside) return result(false);
     const room = r.nm == null ? Infinity : Math.max(0, r.nm - safe), land = room < b.plan;

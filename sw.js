@@ -10,7 +10,7 @@
 
 // Versjonsmerket regnes ut fra innholdet i filene i SHELL. Sett det med:  node tools/stamp.mjs
 // (testene sier fra hvis det er glemt). Uten nytt merke får ingen den nye versjonen.
-const VERSION = 'a1396b8f7011';
+const VERSION = 'c2d6876ad628';
 const CACHE = 'seilnav-app-' + VERSION;
 const TILES = 'seilnav-tiles-v1';
 const DEPTH = 'seilnav-depth-v1';

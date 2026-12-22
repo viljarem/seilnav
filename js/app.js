@@ -7,7 +7,7 @@ import { ensure, cached, usable, nearest, fetchedAt, freezeWeather, windAt, ocea
 import { tides, levelNow } from './tide.js';
 import { nowMs, setClock } from './clock.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnFor, clearTack, turnWord, hardGybe, MAX_TWA, RUN_LEG_NM, NOW_LAND_S } from './sailing.js';
-import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT } from './beat.js';
+import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay } from './beat.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
 import { guessWind, heldCourse, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
@@ -395,9 +395,18 @@ async function updateTacks() {
   // Tegn straks (før dybdesjekken er ferdig), så slagene ikke blir borte mens været strømmer inn
   drawTacks(legs.map(l => l.tack));
   const info = [];
+  // Kursen og halsen båten kommer til hver etappe med: der fortsetter den på samme baug
+  let inn = (boat.sog ?? 0) > 2 && boat.cog != null && distanceNm(boat.pos, wps[0]) < 0.15 ? { cog: boat.cog, side: halse.side } : null;
   for (let k = 0; k < legs.length; k++) {
     let p = legs[k].tack;
-    if (!p) { info.push(null); continue; }
+    if (!p) {
+      const cog = bearing(wps[k], wps[k + 1]), w = legs[k].wind;
+      inn = { cog, side: legs[k].label === 'motor' || !w ? null : clearTack(cog, w.dir) || (inn && inn.side) };
+      info.push(null); continue;
+    }
+    const q = await planTacks(p, wps[k], wps[k + 1], inn, k === legs.length - 1);
+    if (run !== tackRun) return;
+    if (q) { inn = arriving(q); info.push(q); continue; }
     // Krymp korridoren til sikksakken ikke går over land eller grunner (der vi har dybdedata).
     // Går ikke det for hele etappen, prøves den delen som er åpen: ofte er det bare trangt først eller til slutt.
     let tight = false;
@@ -417,6 +426,7 @@ async function updateTacks() {
       tight = !ok ? 'all' : p.part[0] > 0 ? 'start' : p.part[1] < 1 ? 'end' : false;
       if (!ok) p = legs[k].tack;
     }
+    inn = arriving(p);
     info.push({ ...p, tight });
   }
   if (run !== tackRun) return;
@@ -424,6 +434,31 @@ async function updateTacks() {
   drawTacks(info);
   if (openId === 'sheet-route') renderRoute();
 }
+/**
+ * Slagene på etappen a → b, regnet ut som rådene underveis (beatPlan): sikksakken før avreise er da den båten blir bedt om å
+ * seile. inn = kursen og halsen båten kommer til etappen med. Er den null, begynner turen her, og båten starter på den baugen
+ * som gir færrest slag. Gir null når det er for trangt til at planen når helt fram: da prøves smalere sikksakk (se updateTacks).
+ */
+async function planTacks(p, a, b, inn, last) {
+  const an = analyze(a, b, p.an.wind, p.an.cur, sailCfg(), inn && inn.cog, null, inn && inn.side), blind = !covered(a) && !covered(b);
+  if (an.mode !== 'tack') return null;
+  const plan = async (first, second) => {
+    const r = await beatPlan({ from: a, to: b, first, second, leg: { a, b, W: p.halfW }, safe: safeNm(), reach: last ? settings.arrivalRadius : 0.01, max: 40,
+      cast: (origin, rays) => (blind ? null : rayCast(origin, rays, minDepth(), RAY_WAIT_MS).then(x => (x && x.ok ? x.rays : null))) }).catch(() => null);
+    if (!r || !r.complete) return null;
+    const q = { ...p, path: [a, ...r.path], count: r.path.length - 1, tight: false };
+    if (boardNm(q) < (p.maneuver === 'jibbe' ? MIN_GYBE_NM : MIN_BOARD_NM)) return null;
+    const c = r.blind ? null : await checkRoute(q.path, routeCfg('fast'), { clearM: Math.min(settings.bufferM, 40), skipM: 90 }).catch(() => null);
+    return !c || !c.ok || c.legs.every(l => l.state === 'ok') ? q : null;
+  };
+  const one = await plan(an, an.other), two = one && (inn || one.count < 2) ? null : await plan(an.other, an);
+  return one && two ? (two.count < one.count ? two : one) : one || two;
+}
+/** Kursen og halsen båten kommer fram med etter slagene i p. */
+const arriving = p => {
+  const n = p.path.length, cog = bearing(p.path[n - 2], p.path[n - 1]), { stb, port } = p.an;
+  return { cog, side: Math.abs(angleDiff(cog, stb.cog)) <= Math.abs(angleDiff(cog, port.cog)) ? 'stb' : 'port' };
+};
 /** Mens du navigerer, gjelder den blå streken fra båten (drawCourse) fram til neste punkt: sikksakken tegnes for etappene etter det. */
 const plannedFrom = () => (nav.active && (mob || (assist && assist.mode !== 'nowind')) ? nav.idx : 0);
 let tackFrom = 0;
@@ -435,10 +470,11 @@ function drawTacks(info) {
   const colour = getTackColour();
   for (const p of info.slice(tackFrom)) if (p && p.tight !== 'all') L.polyline(p.path.map(w => [w.lat, w.lng]), { color: colour, weight: 3, dashArray: '6 7', opacity: 0.9, interactive: false }).addTo(tackLayer);
 }
-const tackText = p => !p ? '' : p.tight === 'all' ? (p.maneuver === 'jibbe' ? ' (for trangt: rett fram)' : ' (trangt)')
+const tackText = p => !p || !p.count ? '' : p.tight === 'all' ? (p.maneuver === 'jibbe' ? ' (for trangt: rett fram)' : ' (trangt)')
   : (p.maneuver === 'slå' ? `, ca. ${p.count} slag` : `, ca. ${p.count} jibb${p.count === 1 ? '' : 'er'}`) +
     (p.tight === 'end' ? ', trangt til slutt' : p.tight === 'start' ? ', trangt først' : '');
 const MIN_BOARD_NM = 0.08; // ca. 150 m
+const MIN_GYBE_NM = 0.15;  // med vinden bakfra seiles det rett fram når baugene ellers blir kortere enn dette
 const TACK_PARTS = [[0, 1], [0, 0.75], [0.25, 1], [0, 0.5], [0.5, 1]]; // hele etappen, eller den delen som er åpen
 /** Snittlengden på slagene i en sikksakk-plan (nm). */
 const boardNm = p => { let d = 0; for (let i = 1; i < p.path.length; i++) d += distanceNm(p.path[i - 1], p.path[i]); return d / (p.path.length - 1); };
@@ -1507,6 +1543,9 @@ let landNow = { idx: -1, side: null, t: 0 };   // sist rådet var «slå nå» f
 let landHold = { side: null, end: null, t: 0 }; // sist land eller grunne stoppet baugen før laylinen, og hvor
 let landEnd = { idx: -1, side: null, t: 0 };             // sist land eller grunne (ikke laylinen) var grunnen til at baugen ender
 let holdOn = { idx: -1, side: null, t: 0 };              // sist rådet var «fortsett, neste baug er stengt»
+// Varer baugen til laylinen, eller bare til kanten av korridoren (se OVER)? For hver halse: { on, shut: siste baug inn mot punktet
+// er stengt, ok: … er målt fri }. cur = halsen båten seiler på: på en ny baug velges det på nytt.
+let toLay = { idx: -1, cur: null };
 let nowHold = { side: null, t: 0 };            // sist rådet var «slå nå» fordi det er land eller grunt forut på baugen
 let hazardLayer;
 
@@ -1545,6 +1584,11 @@ function lookAhead() {
     out.planNm = bp.plan; out.nextNm = bp.next;
     out.reach = reachNm(nav.idx, true);
     add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05 });
+    // Forbi kanten av korridoren går baugen bare når siste baug inn mot punktet er fri (først med god klaring, se OVER)
+    if (bp.past) {
+      const [lat, lng] = project(fix, A.cog, bp.plan), s = toLay[A.side];
+      out.lastSide = A.side; add('last', lastRay({ lat, lng }, B.cog, bp.next, s && s.ok ? 1 : 2));
+    }
     // Holder båten en litt annen kurs enn den beregnede (mer avdrift, vinden dreier, den som styrer): se også langs den.
     // Én grad er nok til at en grunne som ligger like ved siden av kursen i rådet, ligger rett forut på den båten holder.
     const held = a.keptTack ? heldCourse(boat.samples, boat.ts, 20000, board.t) : null, off = held ? Math.abs(angleDiff(held.cog, a.cog)) : 0;
@@ -1705,7 +1749,14 @@ function applyAhead(a) {
   };
   // Kanten av korridoren rundt ruten (se boardPlan). Gjelder også uten dybdedata.
   const setEdge = () => {
+    // Laylinen kan ligge på grensen for hvor langt utenfor kanten baugen får gå. Valget har derfor litt treghet på hver baug.
+    if (toLay.idx !== nav.idx) toLay = { idx: nav.idx, cur: null };
+    if (a.keptTack && toLay.cur !== a.side) { toLay.cur = a.side; toLay[a.side] = null; }
+    const was = toLay[a.side], m = ahead.res, l = m && m.idx === nav.idx && m.lastSide === a.side ? m.last : null;
+    const shut = !!(was && was.shut) || !!l && (l.nm != null || !!l.inside);
+    if (a.edge) a.edge.over = shut ? 1 : !was ? OVER : OVER + (was.on ? 0.2 : -0.2);
     const p = a.mode === 'tack' ? boardPlan(a.edge, a, a.hoursA, a.other, a.hoursB) : null;
+    if (p) toLay[a.side] = { on: !p.edge, shut, ok: !!l || !!(was && was.ok) };
     a.edgeNm = p && p.edge ? p.plan : null; a.edgeHours = p && p.edge ? p.plan / Math.max(1, a.sog) : null; a.edgeW = a.edge ? a.edge.W : null;
   };
   // Ligger båten stille der turen begynner, starter rådet på den samme baugen som sikksakken i kartet
@@ -2001,7 +2052,8 @@ function renderAssist() {
   else latch = null;
   if (drill) drill.hl = hl;
   // Ute av kurs, eller grunt mellom båten og punktet: tilby ny rute herfra
-  const off = a.xte != null && Math.abs(a.xte) > (a.mode === 'tack' ? 0.75 : OFF_ROUTE_NM);
+  // (Under kryss, og på siste baug inn, er det meningen at båten ligger et stykke ute: inntil halvannen bredde av korridoren, se OVER.)
+  const off = a.xte != null && Math.abs(a.xte) > (a.mode === 'tack' || a.lastBoard ? 0.9 : OFF_ROUTE_NM);
   // Er rett kurs stengt, sier rådet det selv (se headline): merknaden tilbyr da bare en ny rute
   const offer = !!(a.blocked || off || a.lineShut); // tilby «Ny rute herfra»
   const blind = a.noDepth && a.mode !== 'nowind' ? 'Ingen dybdedata her – rådene tar ikke hensyn til land og grunner.'

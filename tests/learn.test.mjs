@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { distanceNm, bearing, angleDiff, crossTrack, fmtDeg } from '../js/nav.js';
 import { analyze, headline, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
-import { split, boardPlan, beatPlan, exitNeed, layNeed } from '../js/beat.js';
+import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
 import { renderSchool, PART_IDS } from '../js/school.js';
@@ -50,14 +50,29 @@ test('slagplan: baugen ender ved laylinen, eller før ved kanten av korridoren',
   near(edge.plan, 0.4 / Math.sin(48 * RAD), 0.01);
   assert.equal(boardPlan({ W: 0.4, legBrg: 0, xte: 0.39 }, PORT, 0.3, STB, 0.01).edge, false, 'siste baug: da gjelder laylinen');
   assert.ok(exitNeed(0.05) < exitNeed(1) && layNeed(0.05, 0.05) === 0);
+  // Laylinen ligger like utenfor kanten: da seiles baugen helt dit, om ikke siste baug er stengt (over: 1)
+  const e = { W: 0.4, legBrg: 0, xte: 0 }, h = 0.4 * 1.3 / Math.sin(48 * RAD) / PORT.sog;
+  const past = boardPlan(e, PORT, h, STB, 0.3);
+  assert.deepEqual([past.edge, past.past], [false, true]); near(past.plan, h * PORT.sog, 1e-9);
+  assert.equal(boardPlan({ ...e, over: 1 }, PORT, h, STB, 0.3).edge, true);
+  assert.equal(boardPlan(e, PORT, h / 1.3 * (OVER + 0.1), STB, 0.3).edge, true, 'for langt utenfor: slå ved kanten');
+  assert.ok(lastRay(A, 312, 0.03).maxNm > 0 && lastRay(A, 312, 9).maxNm <= 3);
 });
 
-test('slagplan i åpent farvann: når målet, veksler baug og holder seg i korridoren', async () => {
-  const leg = { a: A, b: NORTH, W: 0.4 };
+test('slagplan i åpent farvann: når målet med få slag, og holder seg ved ruten', async () => {
+  const leg = { a: A, b: NORTH, W: 0.4 }, out = r => Math.max(...r.path.map(p => Math.abs(crossTrack(A, NORTH, p).xteNm)));
   const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg, cast: walls({}) });
   assert.ok(r.complete && !r.blind);
   checkZigzag(A, r.path, PORT, STB, NORTH);
-  for (const p of r.path) assert.ok(Math.abs(crossTrack(A, NORTH, p).xteNm) <= 0.41, 'innenfor korridoren');
+  assert.ok(out(r) <= 0.4 * OVER + 0.01, 'innenfor halvannen bredde av korridoren');
+  // Siste baug fra laylinen er stengt av land (strålen med klaring): da slår båten ved kanten av korridoren, og trenger ett slag til
+  const shut = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, leg, cast: async (o, rays) => rays.map(x => ({ nm: x.pad ? 0.1 : null })) });
+  assert.ok(shut.complete);
+  checkZigzag(A, shut.path, PORT, STB, NORTH);
+  assert.ok(out(shut) <= 0.41, 'innenfor korridoren');
+  assert.deepEqual([r.path.length, shut.path.length], [4, 5]);
+  const last = distanceNm(r.path[2], r.path[3]), stub = distanceNm(shut.path[3], shut.path[4]);
+  assert.ok(last > 0.5 && stub < 0.25, `ingen kort stubb til slutt: ${last.toFixed(2)} mot ${stub.toFixed(2)} nm`);
 });
 
 test('slagplan med land på begge sider: hver baug stopper før land', async () => {

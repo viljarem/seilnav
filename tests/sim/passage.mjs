@@ -60,11 +60,19 @@ const a0 = t.assist, zz = t.tackInfo[t.nav.idx - 1], away = (x, y) => Math.abs((
 const zz0 = a0 && a0.mode === 'tack' && zz && zz.path && zz.tight !== 'all' ? bearing(zz.path[0], zz.path[1]) : null;
 const asPlan = zz0 == null ? null : away(zz0, a0.cog) <= away(zz0, a0.other.cog);
 
+// Antall slag (og jibber) på hver etappe: i sikksakken før avreise, og slik rådene ble underveis
+const planned = t.tackInfo.map(p => (p && p.tight !== 'all' ? p.count : 0)), sailed = planned.map(() => 0);
+let on = { idx: -1, side: null };
 const bad = [], subs = [], subEx = [];
 let subFlips = 0;
 const each = (w, out) => {
   // Tekst som avslører en regnefeil
   for (const k of ['main', 'sub', 'note', 'alert', 'instr', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
+  const a = t.assist, k = t.nav.idx - 1;
+  if (a && a.side && (a.mode === 'tack' || a.mode === 'direct') && k >= 0 && k < sailed.length) {
+    if (on.idx === k && on.side !== a.side) sailed[k]++;
+    on = { idx: k, side: a.side };
+  }
   // Underteksten som vipper mellom to begrunnelser med tre sekunders mellomrom
   subs.push(w.sub.replace(/\d+/g, '#')); if (subs.length > 9) subs.shift();
   const n = subs.length;
@@ -76,7 +84,7 @@ const r = drill ? await practise(t, { wait: () => 1 + 2 * noise(), verbose: arg(
 // Råd som vipper: A → B → A innen 12 sekunder. Uten støy sammenlignes hele rådet, med støy typen råd (kursen flytter seg da litt hele tiden).
 const h = arg('--noise') ? r.kinds.map(x => ({ ...x, main: x.k })) : r.hist, flips = [];
 for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
-console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), asPlan, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
+console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), asPlan, planned, sailed, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
   gybes: r.gybes, ready: r.ready, silent: r.silent, silentAt: r.silentAt, hints: r.hints, hintSecs: r.hintSecs, ...(shift ? { shift, asked: r.asked } : {}), adopted: r.toasts.filter(x => /Rådet er rettet/.test(x)).map(x => x.replace(/^.*trolig fra |\. Rådet.*$/g, '')),
   ...(drill ? { turns: r.turns, real: Math.round(r.real), over: r.over } : {}), subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
 process.exit(0);

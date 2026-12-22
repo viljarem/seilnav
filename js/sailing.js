@@ -490,7 +490,7 @@ export const defaultHalfWidth = d => Math.min(0.5, Math.max(0.1, d * 0.4));
  * Lager en sikksakk-plan for en etappe som må krysses (eller lenses med jibber).
  * an = analyze(a, b, …) med mode 'tack'. halfW = største avstand ut fra etappelinjen (nm).
  * Fart over grunn (med strøm) brukes, så sikksakken ender nøyaktig i b.
- * Returnerer { maneuver, count, path: [{lat,lng}…], halfW, part, make(w, variant, part) }.
+ * Returnerer { maneuver, count, path: [{lat,lng}…], halfW, part, make(w, variant, part), an }.
  */
 export function tackPlan(a, b, an, halfW) {
   // variant: 'mid' = sikksakk på begge sider av linjen, 'A'/'B' = bare på den ene siden
@@ -527,7 +527,7 @@ export function tackPlan(a, b, an, halfW) {
       path.push({ lat: p0.lat + nn / 60, lng: p0.lng + e / (60 * cosLat) });
     }
     path[path.length - 1] = p1;
-    return { maneuver: an.maneuver, count, path, halfW: w, variant, part, make };
+    return { maneuver: an.maneuver, count, path, halfW: w, variant, part, make, an };
   };
   return make(halfW);
 }

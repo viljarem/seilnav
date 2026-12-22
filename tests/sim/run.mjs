@@ -1,8 +1,8 @@
 // Mange tilfeldige seilaser etter hverandre (se passage.mjs), med oppsummering. Hver seilas kjøres i sin egen prosess.
-// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [--turns] [--drill] [-j antall samtidig] [--save=fil]
+// Bruk:  node tests/sim/run.mjs [første frø] [siste frø] [--noise] [--motor] [--current] [--compass] [--shift [--usewind]] [--wide] [--down] [--turns] [--drill] [-j antall samtidig] [--save=fil]
 //        --save=fil skriver én linje JSON per seilas til filen (til feilsøking)
-// Uten tall kjøres frø 1–120 (ca. ett minutt). Avslutter med feil hvis en båt som fulgte rådene gikk på grunn,
-// et råd vippet fram og tilbake (uten støy), teksten inneholdt regnefeil, eller appen kastet en feil.
+// Uten tall kjøres frø 1–120 (ca. tre minutter). Avslutter med feil hvis en båt som fulgte rådene gikk på grunn,
+// et råd vippet fram og tilbake (uten støy), en jibb kom uten varsel, teksten inneholdt regnefeil, eller appen kastet en feil.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,8 @@ const aground = rows.filter(r => r.aground > 0), broken = rows.filter(r => (r.er
 const flipped = rows.filter(r => r.flips > 0), lost = rows.filter(r => !/^(fremme|nær målet|tid ute|ingen rute)/.test(r.end));
 for (const r of aground) console.log(`PÅ GRUNN  frø ${r.seed} (vind ${r.wind}): ${r.aground} målinger · ${JSON.stringify(r.agroundAt)}`);
 const silent = rows.filter(r => r.silent > 0);
+// [slag i planen, slag seilt] for hver etappe med sikksakk, på turene som kom fram
+const zz = rows.filter(r => r.planned && !r.reroutes && /^(fremme|nær målet)/.test(r.end)).flatMap(r => r.planned.map((n, i) => [n, r.sailed[i]]).filter(x => x[0] > 0));
 for (const r of silent) console.log(`STILLE JIBB  frø ${r.seed}: ${r.silent} · ${r.silentAt.join(' · ')}`);
 for (const r of flipped) console.log(`${noisy ? 'vipper   ' : 'VIPPER   '} frø ${r.seed}: ${r.flipsEx.join(' · ')}`);
 for (const r of broken) console.log(`FEIL      frø ${r.seed}: ${[...(r.errors || []), ...(r.bad || [])].join(' · ')}`);
@@ -51,6 +53,7 @@ console.log(`${rows.length} seilaser${flags.length ? ' (' + flags.join(' ') + ')
   + ` · på grunn: ${aground.length} · råd som vippet: ${sum('flips')} · undertekst som vippet: ${sum('subFlips')}`
   + ` · sekunder med «grunt forut»-varsel: ${sum('alerts')} · sekunder «trangt»: ${sum('tight')} · ${sum('reroutes')} ganger «Ny rute herfra»`
   + ` · første baug som i planen: ${rows.filter(r => r.asPlan === true).length} av ${rows.filter(r => r.asPlan != null).length}`
+  + ` · slag på etappene med sikksakk: ${zz.reduce((n, x) => n + x[0], 0)} i planen, ${zz.reduce((n, x) => n + x[1], 0)} seilt (samme antall på ${zz.filter(x => x[0] === x[1]).length} av ${zz.length} etapper)`
   + ` · jibber: ${sum('gybes')} varslet (${sum('ready')} med «gjør klar» først), ${sum('silent')} uten varsel`
   + ` · styrehint: ${sum('hints')} fulgt, vist i ${sum('hintSecs')} s · ${sum('boards')} baug · ${sum('mins')} min seilt`);
 // Med støy kan typen råd skifte et par ganger i et grenseland uten at det er en feil: da telles det, men felles ikke
