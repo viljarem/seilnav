@@ -66,7 +66,7 @@ export async function practise(t, opts = {}) {
 /**
  * Teller jibber: vinden (slik appen tror den blåser) kommer tydelig inn fra den andre siden bakfra. out.gybes = de appen ba
  * om, out.silent = de den ikke sa noe om. Da slår bommen over uten at noen er forberedt, så det skal aldri skje.
- * cog = kursen gjennom vannet. Mens båten seiler rett fram med vinden bakfra (a.run), har rådet alt sagt «hold alle unna bommen».
+ * cog = kursen gjennom vannet. Mens rådet sier «hold alle unna bommen» (rett fram med vinden bakfra), er mannskapet alt varslet.
  */
 export function gybeWatch(out) {
   let was = null, said = -99;
@@ -77,7 +77,7 @@ export function gybeWatch(out) {
     if (/Gjør klar til/.test(v.coach || '')) prep = out.secs;
     const w = a && a.wind;
     if (!sailing || !w || cog == null) { was = null; return; }
-    if ((a.mode === 'direct' && a.run) || !clearTack(cog, w.dir)) return; // rett bakfra: bommen blir stående der den er
+    if (/unna bommen/.test(v.sub) || !clearTack(cog, w.dir)) return; // rett bakfra: bommen blir stående der den er
     const rel = angleDiff(cog, w.dir), b = was == null ? 0 : angleDiff(was, w.dir);
     if (rel * b < 0 && Math.abs(rel) > 90 && Math.abs(b) > 90) {
       if (out.secs - said <= 30) { out.gybes++; if (out.secs - prep <= 180) out.ready++; }
