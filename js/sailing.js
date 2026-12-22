@@ -71,7 +71,8 @@ export const clearTack = (cog, windFrom, margin = DEAD_AFT) => (180 - Math.abs(a
 /**
  * Analyserer beste måte å komme fra `from` til `to`.
  * s = {perf (0–1), motorBelow (m/s), motorSpeed (kn), run: for trangt eller kort til å seile på skrå med vinden rett bakfra,
- *      så da seiles det rett fram likevel, ran: rådet var nettopp «rett bakfra» her (treghet, så teksten ikke vipper på grensen)}
+ *      så da seiles det rett fram likevel, ran: rådet var nettopp «rett bakfra» her (treghet, så teksten ikke vipper på grensen),
+ *      over: halsen rådet nettopp ba båten jibbe over på (samme slags treghet)}
  * currentCog: båtens nåværende kurs over grunn (for å holde seg på samme halse).
  * tack: halsen båten seiler på ('stb' | 'port', se sailedTack i app.js). Uten den oppdages ikke en jibb ved små kursendringer.
  */
@@ -129,9 +130,10 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
   }
   if (useDirect) {
     // (Vinden rett bakfra sier ikke hvilken side bommen står på. Da blir den stående der den er.)
-    const side = clearTack(direct.heading, wind.dir) || tack || direct.side;
+    const margin = s.over && s.over === tackOf(direct.heading, wind.dir) ? DEAD_AFT - 3 : DEAD_AFT;
+    const side = clearTack(direct.heading, wind.dir, margin) || tack || direct.side;
     return { ...base, mode: 'direct', run: direct.twa > (s.ran ? HOLD_TWA - 4 : HOLD_TWA), heading: direct.heading, cog: direct.cog, sog: direct.sog, bs: direct.bs,
-      twa: direct.twa, side, eff: direct.vmc, label: pointOfSail(direct.twa), turn: turnFor(currentCog, direct.cog, wind.dir, tack, direct.heading) };
+      twa: direct.twa, side, eff: direct.vmc, label: pointOfSail(direct.twa), turn: turnFor(currentCog, direct.cog, wind.dir, tack, direct.heading, margin) };
   }
   if (!pair) return { ...base, mode: 'nowind' };
 
@@ -167,14 +169,15 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
  * Gir 'slå' (baugen gjennom vinden), 'jibbe' (hekken gjennom vinden) eller null.
  * tack: halsen båten er på. Med vinden bakfra skal det bare en liten kursendring til før bommen må over.
  * newHeading: kursen gjennom vannet etter svingen. Med strøm er det den som avgjør hvilken side vinden kommer inn fra.
+ * margin: så mange grader forbi rett bakfra må den være for at bommen må over (se clearTack).
  */
-export function turnFor(currentCog, newCog, windFrom, tack = null, newHeading = newCog) {
+export function turnFor(currentCog, newCog, windFrom, tack = null, newHeading = newCog, margin = DEAD_AFT) {
   if (currentCog == null) return null;
   const d = angleDiff(currentCog, newCog), big = Math.abs(d) >= 50;
   const inArc = x => { const k = angleDiff(currentCog, x); return Math.sign(k) === Math.sign(d) && Math.abs(k) <= Math.abs(d); };
   if (big && inArc(windFrom)) return 'slå';
   if (big && inArc(windFrom + 180)) return 'jibbe';
-  const to = clearTack(newHeading, windFrom), aft = x => Math.abs(angleDiff(x, windFrom)) > 90;
+  const to = clearTack(newHeading, windFrom, margin), aft = x => Math.abs(angleDiff(x, windFrom)) > 90;
   return tack && to && to !== tack && (aft(newHeading) || (big && aft(currentCog))) ? 'jibbe' : null;
 }
 
@@ -300,7 +303,7 @@ export function headline(a) {
     if (a.turn && a.cornered) return tight();
     // Rett kurs krever et slag, men det er grunt eller land den veien akkurat her
     if (a.turn && a.shut === 'wait') return { main: 'Fortsett på denne baugen', sub: `Sjekker om det er fritt for å ${turnWord(a.turn, a.wind)} mot punktet …` };
-    // Forrige slag er så vidt gjort ferdig, og det er god plass: baugen båten er på (a.past), holdes litt til
+    // Forrige slag er så vidt gjort ferdig, og det er god plass: baugen båten er på (a.keep), holdes litt til
     if (a.turn && a.shut === 'fresh') return { main: `Styr ${crs(a)}`, tag: sideName(a.side === 'stb' ? 'port' : 'stb'), soon: true, plain: true, sub: `${imp(a.turn, a)} om under 1 min` };
     if (a.turn && a.shut) return { main: 'Fortsett på denne baugen', sub: `Grunt eller land i veien for å ${turnWord(a.turn, a.wind)} mot punktet her. ${imp(a.turn, a)} når det er fritt.` };
     if (a.turn) return { main: `${imp(a.turn, a)} nå – styr ${crs(a)}`, tag: `${a.label}, ${sideName(a.side)}`, sub: `Da kan du seile rett mot punktet${tooWindy(a.turn, a) || ` · ${f1(a.eff)} kn mot målet`}`, urgent: true, ...turnOf(a.turn, a) };

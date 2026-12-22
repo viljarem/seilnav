@@ -51,6 +51,13 @@ test('på grensen til rett bakfra vipper ikke teksten', () => {
   assert.deepEqual([run(167), run(165), run(165, true), run(161, true)], [true, false, true, false]);
 });
 
+test('har rådet først bedt om jibben, blir det stående selv om vinden svinger et par grader', () => {
+  // Nordavind, og kurs like forbi rett bakfra. Bommen står på feil side for den kursen
+  const turn = (brg, over) => analyze(A, at(brg), N(6), null, { ...S, run: true, over }, 172, 'direct', 'port').turn;
+  assert.deepEqual([turn(189), turn(186), turn(186, 'stb'), turn(184, 'stb')], ['jibbe', null, 'jibbe', null]);
+  assert.equal(turn(186, 'port'), null, 'gjelder bare den halsen det ble bedt om');
+});
+
 test('vinden rett bakfra: rådet er å seile på skrå, og det går omtrent like fort', () => {
   for (const ms of [4, 6, 9]) for (const brg of [168, 180, 190]) {
     const a = analyze(A, at(brg), N(ms), null, S), run = analyze(A, at(brg), N(ms), null, { ...S, run: true });

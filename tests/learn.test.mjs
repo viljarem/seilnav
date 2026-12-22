@@ -213,7 +213,7 @@ test('seillæreren: gjør klar, gjør det nå, trim, fart og vind', () => {
 
 test('forrige slag er så vidt ferdig: hold baugen litt til, og gjør klar', () => {
   const wind = { dir: 0, ms: 6, gust: 8 }, direct = { mode: 'direct', turn: 'slå', side: 'stb', cog: 312, btw: 312, steer: 52, twa: 48, sog: 5, eff: 5, dist: 0.3, label: 'bidevind', wind, cur: null };
-  const now = headline({ ...direct, steer: 312, shut: false }), wait = { ...direct, shut: 'fresh', waitS: 20, past: 52 }, hl = headline(wait);
+  const now = headline({ ...direct, steer: 312, shut: false }), wait = { ...direct, shut: 'fresh', waitS: 20, keep: 52 }, hl = headline(wait);
   assert.match(now.main, /^Slå nå – styr 312°/);
   assert.deepEqual([hl.main, hl.sub, hl.turnTo ?? null, hl.tag], ['Styr 052°', 'Slå om under 1 min', null, 'babord halse']);
   const c = coach(wait, hl);
