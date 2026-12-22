@@ -46,8 +46,8 @@ async function start({ dest = DEST, ...opts }) {
   check('panelet med stegene dekker ikke båten', s.boat, JSON.stringify(s));
 
   console.log('Et åpent ark mens du navigerer');
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true; }); // (før arket åpnes: beskjeden kan komme med en gang)
   await page.click('#btn-school'); await tick(app, 100);
-  await page.evaluate(() => { document.querySelector('#toast').hidden = true; });
   pos = await sail(app, pos, (course(now.v) + 96) % 360, 5.1, 2); // ennå på den gamle baugen: rådet haster fortsatt
   v = await view(page);
   const over = await page.evaluate(() => { const t = document.querySelector('#toast').getBoundingClientRect(); const e = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2); return !!e && e.id === 'toast'; });

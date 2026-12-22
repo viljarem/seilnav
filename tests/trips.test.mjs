@@ -13,6 +13,9 @@ const TRIPS = [
   ['58 --down', 'siste baug holder avstand til grunnen langs ruten (gikk 80 sekunder langs kanten av den)', r => assert.equal(r.close, 0)],
   ['102 --down --turns --noise', '«Jibb nå» forsvinner når jibben er gjort (ble stående i tre minutter)', r => assert.ok(r.longest <= 30, `${r.longest} s`)],
   ['63 --down --turns --noise', 'hver jibb varsles, også når rådet er innom «rett fram»', r => assert.ok(r.gybes >= 1 && r.silent === 0, `${r.gybes} varslet, ${r.silent} uten varsel`)],
+  ['96 --shift=40 --noise', '«fortsett til det er fritt» fører ikke mot en grunne forut på baugen selv (gikk på grunn like forbi kanten av korridoren)', r => assert.equal(r.end, 'fremme')],
+  ['61 --compass --current', 'er det sagt «Jibb ved punktet», kommer «Jibb nå» der (ble bare «hold alle unna bommen»)', r => assert.ok(r.gybes >= 1 && r.silent === 0, `${r.gybes} varslet, ${r.silent} uten varsel`)],
+  ['31 --taps', 'rådet vipper ikke mellom to kurser når linjen er fri, men går like ved en grunne', r => assert.equal(r.end, 'fremme')],
 ];
 const runs = TRIPS.map(([args]) => sail(args));
 for (const p of runs) p.catch(() => {}); // (feilen meldes av testen under)

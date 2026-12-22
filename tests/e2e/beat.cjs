@@ -16,7 +16,8 @@ const VERBOSE = process.argv.includes('-v');
   await app.gps(START.lat, START.lng, { kn: 0 });
   await tick(app, 800);
   await sailTo(app); // langt trykk midt i kartet = målet
-  const summary = await text(page, '#rt-summary');
+  let summary = await text(page, '#rt-summary');
+  for (let i = 0; i < 20 && !/slag/.test(summary); i++) { await tick(app, 250); summary = await text(page, '#rt-summary'); } // (antallet vises når slagene er sjekket mot dybdedataene)
   check('«Seil hit» gir en rute med tid og antall slag', /nm.*Kryss.*slag/.test(summary), summary.slice(0, 110));
   await page.click('#rt-nav');
   for (let i = 0; i < 8; i++) await tick(app);

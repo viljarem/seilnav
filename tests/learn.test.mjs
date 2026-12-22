@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { distanceNm, bearing, angleDiff, crossTrack, fmtDeg } from '../js/nav.js';
 import { analyze, headline, explain, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
-import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, END_NM, boardPad, boardRay } from '../js/beat.js';
+import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, END_NM, EXIT_AT, boardPad, boardRay, beyond, beyondRays } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
 import { renderSchool, PART_IDS } from '../js/school.js';
@@ -93,6 +93,33 @@ test('slagplan med land på begge sider: hver baug stopper før land', async () 
   checkZigzag(A, r.path, PORT, STB, NORTH);
   assert.ok(r.path.length > 4, 'det trengs flere slag når det er trangt');
   for (const p of r.path) assert.ok(p.lng < east && p.lng > west, `på land: ${p.lng}`);
+});
+
+test('slagplan: er neste baug stengt ved kanten, seiles det videre bare når det blir en åpning før grunnen', async () => {
+  const safe = 0.03, leg = { a: A, b: NORTH, W: 0.4 }, plan = 0.4 / Math.sin(48 * RAD);
+  // Første baug: neste baug har 0,2 nm fritt vann fra alle punktene på vei til kanten. ahead: der grunnen ligger forut (nm forbi
+  // kanten), open: der neste baug er fri igjen. Etter det første slaget er alt fritt.
+  const first = async (shoal, open) => {
+    const seen = { exits: 0, past: 0 };
+    const r = await beatPlan({ from: A, to: NORTH, first: PORT, second: STB, safe, leg: { ...leg, over: 1 }, cast: async (o, rays) => {
+      if (rays.length === 1 && rays[0].pad === 2) return [{ nm: seen.exits ? null : 0.1 }]; // siste baug fra laylinen: stengt, så baugen ender ved kanten
+      if (rays.length === EXIT_AT.length && !seen.exits++) return rays.map(() => ({ nm: 0.2 }));
+      if (rays.length > EXIT_AT.length && !seen.past++) return rays.map((x, i) => (i ? { nm: open != null && 0.04 * i >= open - 1e-9 ? null : 0.2 } : { nm: plan + shoal }));
+      return rays.map(() => ({ nm: null }));
+    } });
+    assert.ok(r.complete && seen.past === 1, 'planen når helt fram');
+    return distanceNm(A, r.path[0]) - plan;
+  };
+  near(await first(0.4, 0.12), 0.12, 0.005, 'fri 0,12 nm forbi kanten, og grunnen ligger lenger fram: seil dit');
+  near(await first(0.1, 0.12), 0, 0.005, 'grunnen kommer før åpningen: slå ved kanten, mens det er vann nok til en kort baug');
+  near(await first(0.3, null), 0, 0.005, 'ingen åpning, og grunne forut');
+  // Selve regelen, som også rådene underveis bruker
+  const hit = nm => ({ nm }), free = { nm: null }, twelve = (n, x) => Array.from({ length: 12 }, (_, i) => (i === n ? x : hit(0.1)));
+  assert.deepEqual(beyond([free, ...twelve(3, free)], 0.5, safe), { at: 0.5 + 0.16, dead: false });
+  assert.deepEqual(beyond([hit(0.6), ...twelve(3, free)], 0.5, safe), { at: null, dead: true });
+  assert.deepEqual(beyond([free, ...twelve(3, hit(0.2))], 0.5, safe), { at: null, dead: false }, 'fritt vann forut: ingen blindgate');
+  assert.deepEqual(beyond([{ nm: null, inside: true }, ...twelve(0, free)], 0, safe), { at: null, dead: true });
+  assert.equal(beyondRays(A, 48, 312, 0.5, 0.3, safe).length, 13);
 });
 
 test('slagplan uten dybdedata: lages likevel, og sier at den er blind', async () => {

@@ -61,7 +61,7 @@ export function routeLegs(wps) {
 // ---------- Formatering ----------
 
 export const fmtDeg = d => (d == null || isNaN(d)) ? '–' : String(Math.round(norm360(d)) % 360).padStart(3, '0') + '°';
-export const fmtKn = k => (k == null || isNaN(k)) ? '–' : k.toFixed(1).replace('.', ',');
+export const fmtKn = k => (k == null || isNaN(k)) ? '–' : (Math.abs(k) < 0.05 ? 0 : k).toFixed(1).replace('.', ','); // (ikke «-0,0»)
 export function fmtNm(nm) {
   if (nm == null || isNaN(nm)) return '–';
   if (nm < 0.1) return Math.round(nm * 1852) + ' m';

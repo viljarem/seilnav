@@ -109,6 +109,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - Sikksakken før avreise regnes ut på samme måte som rådene underveis: antall slag og stedene de kommer, er det appen kommer til å be om. Rådet starter på den samme baugen.
 - Etter et slag går det minst et halvt minutt før det neste, når det er plass til det, så to om bord rekker å gjøre seg ferdige. Grunt vann og land går foran.
 - Få, lange slag: ligger laylinen like utenfor korridoren rundt ruten, seiles baugen helt dit (inntil halvannen bredde), i stedet for å slå ved kanten og én gang til rett før punktet. Det gjelder bare når siste baug inn til punktet er sjekket og fri.
+- Er neste baug stengt av grunt vann ved laylinen eller kanten, fortsetter båten til den er fri – men bare når det kommer en åpning før baugen selv ender ved land. Gjør det ikke det, slår båten mens det ennå er vann nok til en kort baug, eller appen sier «trangt» i god tid.
 
 **Med vinden bakfra**
 - Kommer vinden rett bakfra, foreslår appen å seile litt på skrå (inntil ca. 160° fra vinden) og jibbe underveis. Da står begge seilene fulle, bommen ligger tryggere, og turen tar omtrent like lang tid. I trange sund og på etapper under 0,3 nm går rådet rett fram, og forklaringen sier hvorfor. Det samme like før et punkt, når det ellers ville blitt to jibber rett etter hverandre.
@@ -210,7 +211,7 @@ npm run stamp        # node tools/stamp.mjs – kjør etter siste endring, før 
 ### Tester
 
 ```sh
-npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas, og fire simulerte turer der rådene en gang gikk galt (Node 20+)
+npm test                       # regnestykkene: navigasjon, seilassistent, sol, vær, ruteberegning, slagplan, jibber, seillærer, prøveseilas, og sju simulerte turer der rådene en gang gikk galt (Node 20+)
 node tests/e2e/coach.cjs       # nettleser: slagplanen i kartet, seilfiguren, manøver steg for steg, vind rettet av båten, tur fra land
 node tests/e2e/learn.cjs       # nettleser: seilskolen og øvelsene
 node tests/e2e/drill.cjs       # nettleser: prøveseilasen – fra skolen, fra turen, uten trykk, telefonen på farten, MOB
@@ -222,10 +223,12 @@ node tests/e2e/approach.cjs    # nettleser: kryss inn i en trang vik mot et mål
 node tests/e2e/islet.cjs       # nettleser: kryss der en holme ligger i veien for neste baug (2 min)
 node tests/e2e/offline.cjs     # nettleser: appen, sjøkartet og dybdedataene uten nett (henter ekte kartblad)
 node tests/e2e/update.cjs      # nettleser: oppdatering fra utgaven på main til den i arbeidskatalogen (egen server, kjøres alene)
+node tests/webkit/smoke.mjs     # WebKit (motoren i Safari): tur og slag på telefon og iPad, seilskolen, prøveseilasen, oppdatering og bruk uten nett (ca. 5 min)
 npm run sim                    # 120 tilfeldige seilaser der et mannskap følger rådene sekund for sekund (ca. 3 min)
 ```
 
 Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går (unntatt `update.cjs`, som starter sin egen).
+WebKit-testen bruker WebKitGTK (`apt-get install webkit2gtk-driver xvfb` på Ubuntu) og starter sin egen server. Den er det nærmeste vi kommer Safari uten en iPhone, men den er ikke Safari på iOS.
 Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.
 
 Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, om det blir like mange slag som planlagt, hvor ofte det går under 30 sekunder mellom to svinger, hvor lenge «nå» blir stående, og hvor lenge båten er nærmere enn ca. 13 m fra en grunne. Varianter, som også kan kombineres:
@@ -241,5 +244,6 @@ Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte rutebe
 | `--motor` | turen går for motor |
 | `--down` | vinden kommer bakfra på det meste av turen, så det blir mange jibber |
 | `--drill` | prøveseilasen: appen seiler båten selv, og en «elev» trykker «Slå» etter 1–3 sekunder |
+| `--taps` | noen trykker på ting i appen underveis: motor, ny rute, neste punkt, flytter punkter, vind for hånd, MOB, låst telefon, uten GPS eller nett |
 
 Én seilas med alle rådene underveis: `node tests/sim/passage.mjs 42 --compass -v`.

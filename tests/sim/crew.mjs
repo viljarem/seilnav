@@ -77,7 +77,8 @@ export function gybeWatch(out) {
     if (/Gjør klar til/.test(v.coach || '')) prep = out.secs;
     const w = a && a.wind;
     if (!sailing || !w || cog == null) { was = null; return; }
-    if (/unna bommen/.test(v.sub) || !clearTack(cog, w.dir)) return; // rett bakfra: bommen blir stående der den er
+    // Rett bakfra: bommen blir stående der den er. Har appen nettopp sagt «Jibb nå», er jibben gjort, selv om kursen ikke viser det ennå.
+    if (/unna bommen/.test(v.sub) || !clearTack(cog, w.dir)) { if (out.secs - said <= 30) said = out.secs; return; }
     const rel = angleDiff(cog, w.dir), b = was == null ? 0 : angleDiff(was, w.dir);
     if (rel * b < 0 && Math.abs(rel) > 90 && Math.abs(b) > 90) {
       if (out.secs - said <= 30) { out.gybes++; if (out.secs - prep <= 180) out.ready++; }
@@ -116,13 +117,14 @@ export function turnWatch(out) {
  *  compass: styr tallet i rådet på kompasset (se over). wind: { dir } = vinden der båten er (for avdrift),
  *           lee: avdrift i forhold til det appen regner med (standard 1,25), motor: ingen avdrift.
  *  turns: båten bruker tid på å svinge (8° i sekundet) og mister fart i svingen, slik den gjør i virkeligheten.
+ *  heed: mannskapet lager en ny rute når ruten går over en grunne, slik appen foreslår (ruten kan være flyttet for hånd).
  *  real: { dir } = der vinden virkelig kommer fra. close: så nær den kommer mannskapet over grunn (standard 48°). useWind: mannskapet trykker «Bruk vind fra …» når knappen vises.
  * Gir { end: 'fremme' | 'nær målet' | 'uten råd…' | 'tid ute', secs, boards, aground, agroundAt, close (sekunder nærmere enn
  * ca. 13 m fra for grunt vann eller land), alerts, tight, hints, toasts, log, hist }, og det gybeWatch og turnWatch teller.
  */
 export async function follow(t, from, opts = {}) {
   const out = { end: 'tid ute', pos: { ...from }, boards: 0, toasts: [], secs: 0, aground: 0, agroundAt: [], close: 0, closeAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
-  let rerouted = -999;
+  let rerouted = -999, shut = null;
   const kn = opts.kn || 5.1, rnd = opts.noise || null;
   const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.707; };
   let cog = opts.cog0 ?? null, last = '', lastMain = null, lastKind = null, slow = 0;
@@ -136,7 +138,9 @@ export async function follow(t, from, opts = {}) {
     if (!w.main) { out.end = out.toasts.some(x => /Fremme/.test(x)) ? 'fremme' : 'uten råd'; break; }
     if (/^Nær målet/.test(w.main)) { out.end = 'nær målet'; break; }
     // Appen ber om en ny rute herfra: mannskapet trykker på knappen (høyst én gang i minuttet) og venter til ruten er klar
-    if (/lag en ny rute herfra/i.test(w.sub) && out.secs - rerouted >= 60) {
+    // heed: har det stått «Grunt i veien» i 15 sekunder, tar mannskapet også imot forslaget i merknaden («Du kan også lage en ny rute herfra»)
+    shut = /^Grunt i veien/.test(w.main) ? shut ?? out.secs : null;
+    if ((/lag en ny rute herfra/i.test(w.sub) || (opts.heed && shut != null && out.secs - shut >= 15 && /ny rute herfra/i.test(w.note))) && out.secs - rerouted >= 60) {
       rerouted = out.secs; out.reroutes++;
       t.rerouteFromHere();
       for (let i = 0; i < 400 && t.trip.busy; i++) await tick(t, 250);

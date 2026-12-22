@@ -67,7 +67,22 @@ export function split(p, to, X, Y) {
 
 const STUB_NM = 0.02;      // mindre enn dette (ca. 40 m) igjen på den andre baugen: kursen går i praksis rett mot punktet
 const SHORTEST_NM = 0.03;  // blir en baug kortere enn dette (ca. 55 m), er det for trangt til å lage en plan
-const BEYOND_NM = 0.5;     // er neste baug stengt ved laylinen, letes det så langt forbi den etter et sted der den er fri
+
+// Er neste baug (kurs Y) stengt langs hele baugen X, kan den være fri et stykke forbi laylinen, eller forbi kanten av korridoren.
+const BEYOND_NM = 0.5, BEYOND_AT = Array.from({ length: 12 }, (_, i) => 0.04 * (i + 1)); // så langt letes det, og punktene det sjekkes fra (nm forbi)
+/** Strålene som viser det: langs baugen selv fra p, og langs neste baug fra punktene forbi (plan = så langt baugen ellers går). */
+export const beyondRays = (p, X, Y, plan, need, safe) => [{ origin: p, brg: X, maxNm: plan + BEYOND_NM + safe, fan: 0.05, pad: BOARD_PAD },
+  ...BEYOND_AT.map(d => ({ origin: ahead(p, X, plan + d), brg: Y, maxNm: need, fan: 0.05, pad: BOARD_PAD }))];
+/**
+ * … og svaret: at = nærmeste sted (nm fra p) der neste baug er fri, når båten kommer dit før baugen selv ender i grunt vann eller
+ * land. dead = baugen ender i en blindgate: da er det ikke noe å vente på, og båten må slå mens det er vann nok til en kort baug.
+ */
+export function beyond([own, ...next], plan, safe) {
+  const room = freeNm(own) - safe, i = next.findIndex((r, k) => plan + BEYOND_AT[k] <= room && freeNm(r) === Infinity);
+  return { at: i < 0 ? null : plan + BEYOND_AT[i], dead: i < 0 && isFinite(room) };
+}
+/** Fritt vann (nm) langs en stråle: Infinity når den ikke traff noe. */
+export const freeNm = r => (r.inside ? 0 : r.nm ?? Infinity);
 
 /**
  * Baugene fra der båten slår (from) til punktet (to).
@@ -109,21 +124,17 @@ export async function beatPlan({ from, to, first, second, leg = null, safe = 0.0
     let nm = Math.min(room, b.plan);
     const need = land ? exitNeed(b.next) : layNeed(b.next, reach);
     if (need >= 0.02 && nm > 0) {
-      const open = async at => {
-        const rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05, pad: BOARD_PAD })));
-        return at.filter((d, i) => rs[i].nm == null && !rs[i].inside);
-      };
-      const here = await open(EXIT_AT.map(f => nm * f));
-      if (here.length) nm = Math.max(...here);
-      else if (land) return result(false);
-      else {
-        // Stengt langs hele baugen: fortsett forbi laylinen til neste baug er fri
-        const far = Math.min(BEYOND_NM, room - nm), at = [];
-        for (let d = 0.04; d <= far; d += 0.04) at.push(nm + d);
-        const later = at.length ? await open(at) : [];
-        if (!later.length) return result(false);
-        nm = Math.min(...later);
+      const at = EXIT_AT.map(f => nm * f), rs = await look(p, at.map(d => ({ origin: ahead(p, X.cog, d), brg: Y.cog, maxNm: need, fan: 0.05, pad: BOARD_PAD })));
+      const open = n => at.filter((d, i) => freeNm(rs[i]) >= n);
+      let here = open(need), past = null;
+      if (!here.length && !land) {
+        // Stengt langs hele baugen: fortsett forbi laylinen til neste baug er fri, om det er plass til det
+        past = beyond(await look(p, beyondRays(p, X.cog, Y.cog, nm, need, safe)), nm, safe);
+        if (past.dead) here = open(exitNeed(b.next));
       }
+      if (here.length) nm = Math.max(...here);
+      else if (past && past.at != null) nm = past.at;
+      else return result(false);
     }
     if (nm < SHORTEST_NM) return result(false);
     p = ahead(p, X.cog, nm);

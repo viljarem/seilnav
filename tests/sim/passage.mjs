@@ -1,6 +1,6 @@
 // Én tilfeldig seilas i Sunnhordland: «Seil hit» mellom to tilfeldige steder på sjøen, i tilfeldig vind,
 // med et mannskap som følger rådene sekund for sekund (se crew.mjs). Skriver én linje JSON med resultatet.
-// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift[=grader] [--usewind]] [--wide] [--down] [--turns] [--drill] [-v]
+// Bruk:  node tests/sim/passage.mjs <frø> [--noise] [--motor] [--current] [--compass] [--shift[=grader] [--usewind]] [--wide] [--down] [--turns] [--drill] [--taps] [-v]
 //   --noise    GPS med støy, og slag som koster tid og fart
 //   --turns    et slag tar 12 sekunder og koster fart, og kursen svinger gjennom vinden imens (ellers er båten straks på neste baug)
 //   --motor    turen går for motor
@@ -13,9 +13,11 @@
 //   --usewind  mannskapet trykker «Bruk vind fra …» når appen foreslår det (sammen med --shift)
 //   --drill    prøveseilasen i appen («Prøveseil turen på skjermen»): appen seiler båten selv, og eleven trykker «Slå»
 //              etter 1–3 sekunder. Kan brukes sammen med --motor og --current
+//   --taps     noen trykker på ting i appen underveis: motor, ny rute, neste, flytter punkter, vind for hånd, MOB, låst telefon … (se taps.mjs)
 //   -v         skriv rådene underveis
 import { loadApp, gps, tick, settle, errors, $, wx, ask } from './env.mjs';
 import { follow, practise } from './crew.mjs';
+import { tapper } from './taps.mjs';
 import { bearing } from '../../js/nav.js';
 
 const arg = f => process.argv.includes(f);
@@ -68,7 +70,8 @@ const planned = t.tackInfo.map(p => (p && p.tight !== 'all' ? p.count : 0)), sai
 let on = { idx: -1, side: null };
 const bad = [], subs = [], subEx = [];
 let subFlips = 0;
-const each = (w, out) => {
+const taps = arg('--taps') ? tapper(t, stream(seedNo * 104729 + 31)) : null;
+const each = async (w, out) => {
   // Tekst som avslører en regnefeil
   for (const k of ['main', 'sub', 'note', 'alert', 'instr', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
   const a = t.assist, k = t.nav.idx - 1;
@@ -81,13 +84,16 @@ const each = (w, out) => {
   const n = subs.length;
   // (Et styrehint som kommer og blir borte igjen fordi mannskapet rettet opp, er ikke vipping.)
   if (n >= 7 && subs[n - 1] !== subs[n - 4] && subs[n - 1] === subs[n - 7] && !/^Du holder/.test(subs[n - 1]) && !/^Du holder/.test(subs[n - 4])) { subFlips++; if (subEx.length < 3) subEx.push(`${out.secs} s «${subs[n - 4]}» ↔ «${subs[n - 1]}»`); }
+  if (taps) await taps.each(out);
 };
 const r = drill ? await practise(t, { wait: () => 1 + 2 * noise(), verbose: arg('-v'), each }) : await follow(t, A, { kn: arg('--motor') ? 6 : 5.1, noise: arg('--noise') ? noise : null, current: current && { to: current.to, kn: current.ms * 1.943844 },
-  compass: arg('--compass'), wind: { dir: windDir + shift }, real: shift || arg('--wide') ? { dir: (windDir + shift + 360) % 360 } : null, close: arg('--wide') ? 60 : 48, turns: arg('--turns'), useWind: arg('--usewind'), motor: arg('--motor'), verbose: arg('-v'), each });
+  compass: arg('--compass'), wind: { dir: windDir + shift }, real: shift || arg('--wide') ? { dir: (windDir + shift + 360) % 360 } : null, close: arg('--wide') ? 60 : 48, turns: arg('--turns'), useWind: arg('--usewind'), heed: !!taps, get motor() { return t.route.mode === 'motor'; }, verbose: arg('-v'), each });
 // Råd som vipper: A → B → A innen 12 sekunder. Uten støy sammenlignes hele rådet, med støy typen råd (kursen flytter seg da litt hele tiden).
 const h = arg('--noise') ? r.kinds.map(x => ({ ...x, main: x.k })) : r.hist, flips = [];
-for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
-console.log(JSON.stringify({ ...sum, end: r.end, mins: Math.round(r.secs / 60), asPlan, planned, sailed, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), close: r.close, closeAt: (r.closeAt || []).slice(0, 2), pairs: r.pairs, pairsAt: r.pairsAt, longest: r.longest, alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
+for (let i = 2; i < h.length; i++) if (h[i].main === h[i - 2].main && h[i].s - h[i - 2].s <= 12 && !(taps && taps.near(h[i].s, 12))) flips.push(`${h[i - 2].s} s «${h[i - 2].main}» → «${h[i - 1].main}» (${h[i - 1].sub.slice(0, 50)}) → tilbake etter ${h[i].s - h[i - 2].s} s`);
+// (Rett etter et trykk kan rådet skifte uten at det er en feil, og vinden og halsen er ikke de samme som før.)
+if (taps) { r.silentAt = r.silentAt.filter(x => !taps.near(parseInt(x), 20)); r.silent = r.silentAt.length; }
+console.log(JSON.stringify({ ...sum, ...(taps ? { taps: taps.log.length } : {}), end: r.end, mins: Math.round(r.secs / 60), asPlan, planned, sailed, boards: r.boards, aground: r.aground, agroundAt: r.agroundAt.slice(0, 2), close: r.close, closeAt: (r.closeAt || []).slice(0, 2), pairs: r.pairs, pairsAt: r.pairsAt, longest: r.longest, alerts: r.alerts, tight: r.tight, reroutes: r.reroutes,
   gybes: r.gybes, ready: r.ready, silent: r.silent, silentAt: r.silentAt, hints: r.hints, hintSecs: r.hintSecs, ...(shift ? { shift, asked: r.asked } : {}), adopted: r.toasts.filter(x => /Rådet er rettet/.test(x)).map(x => x.replace(/^.*trolig fra |\. Rådet.*$/g, '')),
   ...(drill ? { turns: r.turns, real: Math.round(r.real), over: r.over } : {}), subFlips, subFlipsEx: subEx, flips: flips.length, flipsEx: flips.slice(0, 3), bad: bad.slice(0, 3), errors: errors.slice(0, 2) }));
 process.exit(0);
