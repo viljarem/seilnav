@@ -280,7 +280,7 @@ const turnOf = (turn, o) => (turn ? { turnTo: crsOf(o), turn, side: o.side } : {
  * turnTo, turn, side: «Slå nå» / «Jibb nå» (se turnOf). last: siste baug inn mot punktet (ingen flere slag).
  */
 export function headline(a) {
-  if (a.mode === 'nowind') return { main: 'Ingen vinddata', sub: a.wxFailed ? 'Fikk ikke varsel – prøver igjen. Velg Motor, eller juster vinden selv under «Hvorfor?».' : 'Henter varsel …' };
+  if (a.mode === 'nowind') return { main: `Styr ${fmtDeg(a.btw)}`, sub: a.wxFailed ? 'Fikk ikke vindvarsel: dette er rett mot punktet' : 'Henter vindvarsel … Dette er rett mot punktet' };
   // Nær målet, med grunt vann eller land på siste stykket: da er det sjøkartet som gjelder
   if (a.approach) return { main: 'Nær målet – seil etter sjøkartet', tag: a.mode === 'motor' ? 'motor' : '', sub: `Målet ligger ${fmtNm(a.dist)} unna, peiling ${fmtDeg(a.btw)}. Siste stykket er grunt eller nær land i dybdedataene.` };
   // For trangt til å krysse (land eller grunt nær på begge baugene), men veien tilbake til rutelinjen er fri og kan seiles rett
@@ -295,7 +295,7 @@ export function headline(a) {
     return { main: 'Grunt i veien – seil etter sjøkartet', tag: a.mode === 'motor' ? 'motor' : '', urgent: true,
       sub: `${cap(why)}.${a.lineShut ? ' Veien tilbake til rutelinjen er også stengt – lag en ny rute herfra.' : a.escape != null ? ` Rutelinjen peiler ${fmtDeg(a.escape)}.` : ''}` };
   }
-  if (a.mode === 'motor') return { main: `Styr ${crs(a)}`, tag: 'motor', sub: nudge(a) || `${a.wind && a.wind.ms < 3 ? `Lite vind (${f1(a.wind.ms)} m/s) · ` : ''}${f1((a.track || a).sog)} kn over grunn${lineText(a) ? ` · ${lineText(a)}` : ''}` };
+  if (a.mode === 'motor') return { main: `Styr ${crs(a)}`, tag: 'motor', calm: !nudge(a), sub: nudge(a) || `${a.wind && a.wind.ms < 3 ? `Lite vind (${f1(a.wind.ms)} m/s) · ` : ''}${f1((a.track || a).sog)} kn over grunn${lineText(a) ? ` · ${lineText(a)}` : ''}` };
   const tight = () => ({ main: 'Trangt – seil etter sjøkartet', urgent: true,
     sub: `Grunt eller land nær på begge baugene. ${a.lineShut ? 'Veien tilbake til rutelinjen er også stengt – lag en ny rute herfra.'
       : `${a.escape != null && a.offLine !== false ? `Rutelinjen peiler ${fmtDeg(a.escape)}` : `Følg rutelinjen, ${fmtDeg(a.btw)}`}. Vurder motor.`}` });
@@ -315,7 +315,7 @@ export function headline(a) {
       return { main: `Styr ${crs(a)}`, tag: sideName(a.side), soon: secs < 90, plain: true,
         sub: `Siste baug – ${a.nextTurn ? low(atPoint(a)) : `ved punktet om ${secs < 50 || a.under ? 'under 1 min' : `ca. ${fmtDuration(h)}`}`}` };
     }
-    return { main: `Styr ${crs(a)}`, tag: `${t.label}, ${sideName(t.side)}`, soon: !!a.nextTurn, plain: true,
+    return { main: `Styr ${crs(a)}`, tag: `${t.label}, ${sideName(t.side)}`, soon: !!a.nextTurn, plain: true, calm: !nudge(a) && !a.nextTurn && !a.run,
       sub: nudge(a) || (a.nextTurn ? atPoint(a) : a.run ? 'Vinden er nesten rett bakfra – hold alle unna bommen'
         : `Ventet fart ${f1(t.sog)} kn${lineText(a) ? ` · ${lineText(a)}` : ''}`) };
   }

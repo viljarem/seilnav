@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Seilnav</title>
-<meta name="description" content="Kartplotter for seiling i nettleseren: sjøkart, GPS, ruter med ETA og trykkbare sjømerker.">
+<meta name="description" content="Sjøkart som foreslår rute for seil eller motor, med kursene du skal styre.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b3d6b">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,82 +18,111 @@
 </head>
 <body>
 
-<header id="instr" aria-live="polite">
-  <div id="instr-grid"></div>
+<!-- Øverst er det bare en smal stripe bak klokka på telefonen. I en prøveseilas står øvelsen her. -->
+<header id="instr">
   <div id="gps-row">
-    <div id="gps" title="GPS-status"><span class="dot"></span><span id="gps-text">Venter på GPS …</span></div>
-    <div class="navbtns" id="navbtns" hidden><button type="button" id="nav-prev" aria-label="Forrige punkt">‹ Forrige</button><button type="button" id="nav-next" aria-label="Neste punkt">Neste ›</button></div>
-    <div class="navbtns" id="drillbtns" hidden><button type="button" id="dr-pause">Pause</button><button type="button" id="dr-quit">Avslutt</button></div>
+    <div id="gps"><span class="dot"></span><span id="gps-text">Venter på GPS …</span></div>
+    <div class="drillbtns" id="drillbtns" hidden><button type="button" id="dr-pause">Pause</button><button type="button" id="dr-quit">Avslutt</button></div>
   </div>
 </header>
 
 <main id="map" aria-label="Sjøkart"></main>
 
-<nav id="bar">
-  <button id="btn-follow" type="button" aria-pressed="false">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="8" fill="none"/></svg>
-    <span>Følg</span>
-  </button>
-  <button id="btn-route" type="button" data-sheet="sheet-route">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 16.5 17 7.5" fill="none" stroke-dasharray="3 2.5"/></svg>
-    <span>Rute</span>
-  </button>
-  <button id="btn-wx" type="button" data-sheet="sheet-wx">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3" fill="none"/><path d="M3 12h15a3 3 0 1 1-3 3" fill="none"/><path d="M3 16h7" fill="none"/></svg>
-    <span>Vær</span>
-  </button>
-  <button id="btn-layers" type="button" data-sheet="sheet-layers">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5" fill="none"/><path d="m2 17.5 10 5 10-5" fill="none"/></svg>
-    <span>Kart</span>
-  </button>
-  <button id="btn-school" type="button" data-sheet="sheet-school">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3v13H4.5Q9 10 11 3Z" stroke-linejoin="round"/><path d="M14 6.5Q18.5 11 19 16h-5Z" fill="none" stroke-linejoin="round"/><path d="M3 19h18l-2 2.5H5.5Z" stroke-linejoin="round" stroke-width="1.2"/></svg>
-    <span>Lær</span>
-  </button>
-  <button id="btn-settings" type="button" data-sheet="sheet-settings">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none"/></svg>
-    <span>Innstillinger</span>
-  </button>
-</nav>
-
-<!-- Nederst i kartet: varsel om grunt forut, MOB og seilassistenten (stables uten å dekke hverandre) -->
+<!--
+  Alt nederst står i ett kort, på samme sted hele tiden: trykk på kartet → Seil eller Motor → Start → kursen du skal styre.
+  «Mer» ligger alltid nederst til høyre i kortet, og har resten. Varselet om grunt vann ligger over kortet.
+  Knappene her byttes aldri ut mens appen kjører (bare teksten oppdateres), så et trykk aldri bommer.
+-->
 <div id="dock">
   <div id="alert" role="alert" hidden></div>
-  <div id="mobbar" role="alert" hidden>
-    <div class="mob-main"><b>MOB</b><span class="mob-where" id="mob-where"></span></div>
-    <div class="mob-sub"><span id="mob-info"></span><button type="button" id="mob-clear">Avslutt MOB</button></div>
-  </div>
-  <!-- Knappene her byttes aldri ut mens appen kjører (bare teksten oppdateres), så et trykk aldri bommer -->
-  <div id="assist" hidden>
-    <button type="button" id="assist-toggle" class="assist-main" aria-expanded="false">
-      <span class="assist-flow">
-        <span class="assist-fig" id="as-fig" hidden></span>
-        <span class="assist-head"><b id="as-main"></b><span class="tag" id="as-tag"></span></span>
-        <span class="assist-sub" id="as-sub"></span>
-        <span class="assist-note" id="as-note" hidden></span>
-        <span class="assist-coach" id="as-coach" hidden></span>
-        <span class="assist-why" id="as-why"></span>
-      </span>
-    </button>
-    <div class="assist-actions" id="as-quick" hidden><button type="button" data-act="usewind" id="as-usewind" hidden></button><button type="button" data-act="reroute" id="as-reroute" hidden>Ny rute herfra</button></div>
-    <div id="as-more" hidden>
-      <ul class="assist-explain" id="as-explain"></ul>
-      <div class="windfix">
-        <span id="as-wflabel"></span>
-        <div class="wf-row"><button type="button" data-wf="dir" data-d="-10" aria-label="Vinden kommer 10 grader lenger mot venstre">−10°</button><b id="as-wfdir"></b><button type="button" data-wf="dir" data-d="10" aria-label="Vinden kommer 10 grader lenger mot høyre">+10°</button></div>
-        <div class="wf-row"><button type="button" data-wf="ms" data-d="-1" aria-label="1 meter per sekund mindre vind">−1</button><b id="as-wfms"></b><button type="button" data-wf="ms" data-d="1" aria-label="1 meter per sekund mer vind">+1</button></div>
-      </div>
-      <div class="assist-actions"><button type="button" data-act="learn" id="as-learn"></button><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
+  <section id="card" aria-label="Turen">
+    <div id="mobbar" role="alert" hidden>
+      <div class="mob-main"><b>MOB</b><span class="mob-where" id="mob-where"></span></div>
+      <div class="mob-sub"><span id="mob-info"></span><button type="button" id="mob-clear">Avslutt MOB</button></div>
     </div>
-  </div>
-  <!-- Prøveseilas: knappen ligger alltid nederst, på samme sted -->
-  <div id="drillbar" hidden><span id="dr-text" role="status"></span><button type="button" id="dr-turn">Slå</button><button type="button" id="dr-again" hidden>Prøv igjen</button></div>
+
+    <!-- Et sted er valgt i kartet -->
+    <div id="card-pick" hidden>
+      <div class="c-head"><p><b id="pick-name"></b><span id="pick-sub"></span></p><button class="close" type="button" id="pick-x" aria-label="Fjern merket i kartet">×</button></div>
+      <div class="c-go"><button type="button" class="primary" data-go="sail">Seil</button><button type="button" class="primary" data-go="motor">Motor</button></div>
+    </div>
+
+    <!-- Ruten er klar -->
+    <div id="card-trip" hidden>
+      <div class="c-head">
+        <div class="seg" role="radiogroup" aria-label="Seil eller motor" id="rt-mode">
+          <button type="button" role="radio" data-v="sail">Seil</button>
+          <button type="button" role="radio" data-v="motor">Motor</button>
+        </div>
+        <button class="close" type="button" id="trip-x" aria-label="Fjern ruten">×</button>
+      </div>
+      <div id="rt-summary"></div>
+      <div id="rt-depth"></div>
+      <p class="c-status" id="br-status" role="status"></p>
+    </div>
+
+    <!-- Underveis -->
+    <div id="assist" hidden>
+      <button type="button" id="assist-toggle" class="assist-main" aria-expanded="false">
+        <span class="assist-flow">
+          <span class="assist-why" id="as-why"></span>
+          <span class="assist-fig" id="as-fig" hidden></span>
+          <span class="assist-head"><b id="as-main"></b></span>
+          <span class="assist-sub" id="as-sub"></span>
+          <span class="assist-note" id="as-note" hidden></span>
+          <span class="tag" id="as-tag"></span>
+          <span class="assist-coach" id="as-coach" hidden></span>
+        </span>
+      </button>
+      <div class="assist-actions" id="as-quick" hidden><button type="button" data-act="usewind" id="as-usewind" hidden></button><button type="button" data-act="reroute" id="as-reroute" hidden>Ny rute herfra</button></div>
+      <div id="as-more" hidden>
+        <ul class="assist-explain" id="as-explain"></ul>
+        <div class="windfix">
+          <span id="as-wflabel"></span>
+          <div class="wf-row"><button type="button" data-wf="dir" data-d="-10" aria-label="Vinden kommer 10 grader lenger mot venstre">−10°</button><b id="as-wfdir"></b><button type="button" data-wf="dir" data-d="10" aria-label="Vinden kommer 10 grader lenger mot høyre">+10°</button></div>
+          <div class="wf-row"><button type="button" data-wf="ms" data-d="-1" aria-label="1 meter per sekund mindre vind">−1</button><b id="as-wfms"></b><button type="button" data-wf="ms" data-d="1" aria-label="1 meter per sekund mer vind">+1</button></div>
+        </div>
+        <div class="assist-actions"><button type="button" data-act="learn" id="as-learn"></button><button type="button" data-act="forecast" id="as-forecast" hidden>Bruk varselet igjen</button><button type="button" data-act="reroute">Ny rute herfra</button></div>
+      </div>
+    </div>
+
+    <div id="card-foot">
+      <p id="card-text"><b id="card-main"></b><span id="card-sub"></span></p>
+      <button type="button" class="primary" id="rt-nav" hidden>Start</button>
+      <button type="button" class="primary" id="card-done" hidden>Ferdig</button>
+      <button type="button" id="nav-stop" hidden>Stopp</button>
+      <button type="button" id="btn-more" data-sheet="sheet-more">Mer</button>
+    </div>
+    <!-- Prøveseilas: knappen ligger alltid nederst, på samme sted -->
+    <div id="drillbar" hidden><span id="dr-text" role="status"></span><button type="button" id="dr-turn">Slå</button><button type="button" id="dr-again" hidden>Prøv igjen</button></div>
+  </section>
 </div>
 <div id="addchip" hidden><span id="addchip-text"></span><button type="button" id="addchip-undo">Angre</button><button type="button" id="addchip-done" class="primary">Ferdig</button></div>
 
+<!-- Mer: alt som ikke trengs for å seile dit du skal -->
+<section class="sheet" id="sheet-more" aria-label="Mer" hidden>
+  <div class="sheet-head"><h2>Mer</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
+    <div id="mr-nav" hidden>
+      <div class="seg" role="radiogroup" aria-label="Seil eller motor" id="mr-mode">
+        <button type="button" role="radio" data-v="sail">Seil</button>
+        <button type="button" role="radio" data-v="motor">Motor</button>
+      </div>
+    </div>
+    <div class="rows">
+      <button type="button" id="rt-reroute" hidden><b>Ny rute herfra</b><small>Regner ut veien på nytt fra der båten er nå</small></button>
+      <button type="button" id="btn-route" data-sheet="sheet-route" hidden><b>Om turen</b><small>Avreise, været underveis, etapper og lagring</small></button>
+      <button type="button" id="btn-saved" data-sheet="sheet-saved"><b>Lagrede ruter</b><small id="mr-saved"></small></button>
+      <button type="button" id="btn-wx" data-sheet="sheet-wx"><b>Vær og tidevann</b><small>Varselet for de neste to døgnene</small></button>
+      <button type="button" id="btn-school" data-sheet="sheet-school"><b>Seilskole</b><small>Lær å slå, jibbe og trimme – øv på skjermen</small></button>
+      <button type="button" id="btn-settings" data-sheet="sheet-settings"><b>Innstillinger</b><small>Båten, kartet og sikkerhetskopi</small></button>
+    </div>
+  </div>
+</section>
+
 <!-- Vær -->
 <section class="sheet" id="sheet-wx" aria-label="Vær" hidden>
-  <div class="sheet-head"><div><h2>Vær, strøm og tidevann</h2><p class="hint" id="wx-where" style="margin:2px 0 0"></p></div><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-head"><div><button class="back" type="button" hidden>‹ Mer</button><h2>Vær, strøm og tidevann</h2><p class="hint" id="wx-where" style="margin:2px 0 0"></p></div><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body">
     <div id="wx-body"></div>
     <h3>Tidevann</h3>
@@ -101,7 +130,7 @@
     <h3>I kartet</h3>
     <label class="check"><input type="checkbox" id="wx-wind"> Vindpiler (m/s)</label>
     <label class="check"><input type="checkbox" id="wx-cur"> Strømpiler (knop)</label>
-    <p class="hint">Bruk glidebryteren øverst i kartet for å se vind og strøm de neste 48 timene.</p>
+    <p class="hint">Dra i glidebryteren øverst i kartet for å se vind og strøm de neste 48 timene.</p>
     <h3>Egen vind</h3>
     <label class="check"><input type="checkbox" id="obs-on"> Bruk vinden jeg måler i stedet for varselet</label>
     <div class="row2">
@@ -113,61 +142,48 @@
   </div>
 </section>
 
-<!-- Rute -->
-<section class="sheet" id="sheet-route" aria-label="Rute" hidden>
-  <div class="sheet-head"><h2 id="rt-title">Tur</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+<!-- Om turen -->
+<section class="sheet" id="sheet-route" aria-label="Om turen" hidden>
+  <div class="sheet-head"><div><button class="back" type="button" hidden>‹ Mer</button><h2 id="rt-title">Om turen</h2></div><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body">
-    <div id="rt-empty" class="empty" hidden>
-      <p><b>Hold fingeren på kartet</b> der du vil, og velg <b>Seil hit</b>. Appen foreslår en rute forbi land og grunner. Sjekk den mot sjøkartet.</p>
-      <div class="actions"><button id="rt-draw" type="button">Tegn ruten selv</button></div>
+    <p class="fromto" id="rt-fromto"></p>
+    <div class="landrow" id="rt-land" hidden><span id="rt-land-text"></span> <button type="button" id="rt-land-btn"></button></div>
+    <div id="rt-cond"></div>
+    <div class="deprow">
+      <label class="field dep"><span>Avreise (tom = nå)</span><input id="rt-dep" type="datetime-local"></label>
+      <button id="rt-best" type="button">Når er det best å dra?</button>
     </div>
-    <div id="rt-main">
-      <p class="fromto" id="rt-fromto"></p>
-      <div class="landrow" id="rt-land" hidden><span id="rt-land-text"></span> <button type="button" id="rt-land-btn"></button></div>
-      <div class="segrow">
-        <div class="seg" role="radiogroup" aria-label="Fremdrift" id="rt-mode">
-          <button type="button" role="radio" data-v="sail">Seil</button>
-          <button type="button" role="radio" data-v="motor">Motor</button>
-        </div>
-        <div class="seg" role="radiogroup" aria-label="Rutevalg" id="rt-pref">
-          <button type="button" role="radio" data-v="fast">Raskest</button>
-          <button type="button" role="radio" data-v="comfort">Komfort</button>
-        </div>
+    <div id="rt-bestlist"></div>
+    <div id="rt-prefrow" hidden>
+      <h3>Hvilken vei?</h3>
+      <div class="seg" role="radiogroup" aria-label="Hvilken vei" id="rt-pref">
+        <button type="button" role="radio" data-v="fast">Raskest</button>
+        <button type="button" role="radio" data-v="comfort">Komfort</button>
       </div>
-      <div id="rt-summary" class="summary"></div>
-      <div class="actions big">
-        <button id="rt-nav" class="primary" type="button">Start navigasjon</button>
-        <button id="rt-drill" class="second" type="button" hidden>Prøveseil turen på skjermen</button>
-      </div>
-      <p class="hint" id="br-status" role="status"></p>
-      <div id="rt-cond"></div>
-      <div id="rt-depth"></div>
-      <div class="deprow">
-        <label class="field dep"><span>Avreise (tom = nå)</span><input id="rt-dep" type="datetime-local"></label>
-        <button id="rt-best" type="button" hidden>Når er det best å dra?</button>
-      </div>
-      <div id="rt-bestlist"></div>
-      <div class="actions">
-        <button id="rt-reroute" type="button" hidden>Ny rute herfra</button>
-        <button id="rt-add" type="button" aria-pressed="false">Rediger punkter</button>
-        <button id="br-run" type="button">Finn trygg rute</button>
-        <button id="rt-reverse" type="button">Snu</button>
-        <button id="rt-save" type="button">Lagre</button>
-        <button id="rt-new" type="button">Ny tur</button>
-      </div>
-      <details id="rt-details">
-        <summary>Etapper og detaljer</summary>
-        <div class="scroll"><table id="rt-legs"></table></div>
-        <div id="rt-tackhint"></div>
-        <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
-        <label class="field"><span>Snittfart uten værdata (kn)</span><input id="rt-speed" type="number" inputmode="decimal" min="0.5" max="20" step="0.1"></label>
-        <p class="hint">Dra punktene for å flytte dem. Trykk på et punkt for å slette det eller navigere dit.</p>
-        <div class="actions"><button id="rt-offline" type="button" hidden>Lagre sjøkart langs ruten</button></div>
-        <p class="hint" id="rt-offline-status">Kart du har sett på, vises også uten nett. Med knappen lagres hele ruten på forhånd.</p>
-      </details>
+      <p class="hint" id="rt-prefnote"></p>
     </div>
-    <h3>Mine ruter</h3>
+    <h3>Etapper</h3>
+    <div class="scroll"><table id="rt-legs"></table></div>
+    <div id="rt-tackhint"></div>
+    <div class="actions" id="navbtns" hidden><button type="button" id="nav-prev">‹ Forrige punkt</button><button type="button" id="nav-next">Neste punkt ›</button></div>
+    <div class="actions">
+      <button id="rt-drill" type="button" hidden>Prøveseil turen på skjermen</button>
+      <button id="rt-add" type="button">Juster punktene</button>
+      <button id="rt-reverse" type="button">Snu ruten</button>
+    </div>
+    <h3>Lagre</h3>
+    <label class="field"><span>Navn</span><input id="rt-name" type="text" placeholder="F.eks. Rommetveit – Bømlo" autocomplete="off"></label>
+    <div class="actions"><button id="rt-save" type="button">Lagre ruten</button><button id="rt-offline" type="button">Lagre sjøkart langs ruten</button></div>
+    <p class="hint" id="rt-offline-status">Kart du har sett på, vises også uten nett. Med knappen lagres hele ruten på forhånd.</p>
+  </div>
+</section>
+
+<!-- Lagrede ruter -->
+<section class="sheet" id="sheet-saved" aria-label="Lagrede ruter" hidden>
+  <div class="sheet-head"><div><button class="back" type="button" hidden>‹ Mer</button><h2>Lagrede ruter</h2></div><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-body">
     <ul id="rt-saved" class="list"></ul>
+    <div class="actions"><button id="rt-draw" type="button">Tegn en rute selv</button></div>
   </div>
 </section>
 
@@ -177,73 +193,69 @@
   <div class="sheet-body" id="mk-body"></div>
 </section>
 
-<!-- Kart -->
-<section class="sheet" id="sheet-layers" aria-label="Kart" hidden>
-  <div class="sheet-head"><h2>Kart</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
-  <div class="sheet-body">
-    <fieldset class="choices" id="base-choices"><legend>Bakgrunnskart</legend></fieldset>
-    <label class="check"><input type="checkbox" id="ov-osm-seamarks"> OpenSeaMap-symboler oppå kartet</label>
-    <label class="check"><input type="checkbox" id="set-seamarks"> Trykkbare sjømerker og fyr</label>
-    <label class="check"><input type="checkbox" id="set-tacks"> Vis slagene videre framover (stiplet blå strek)</label>
-    <label class="check"><input type="checkbox" id="set-shoal"> Varsle når kursen går mot land eller grunt vann</label>
-    <p class="hint" id="seamark-status">Zoom inn for å hente sjømerker.</p>
-    <div class="actions">
-      <button id="go-home" type="button">Gå til hjemmehavn</button>
-      <button id="open-school" type="button">Merkeskole</button>
-      <button id="clear-track" type="button">Slett spor</button>
-    </div>
-  </div>
-</section>
-
 <!-- Seilskole (innholdet: js/school.js og js/practice.js) -->
 <section class="sheet" id="sheet-school" aria-label="Seilskole" hidden>
-  <div class="sheet-head"><h2>Seilskole</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-head"><div><button class="back" type="button" hidden>‹ Mer</button><h2>Seilskole</h2></div><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body" id="school-body"></div>
 </section>
 
 <!-- Innstillinger -->
 <section class="sheet" id="sheet-settings" aria-label="Innstillinger" hidden>
-  <div class="sheet-head"><h2>Innstillinger</h2><button class="close" type="button" aria-label="Lukk">×</button></div>
+  <div class="sheet-head"><div><button class="back" type="button" hidden>‹ Mer</button><h2>Innstillinger</h2></div><button class="close" type="button" aria-label="Lukk">×</button></div>
   <div class="sheet-body">
-    <h3>Båt</h3>
+    <h3>Båten</h3>
     <div class="row2">
       <label class="field"><span>Dypgang (m)</span><input id="st-draft" type="number" inputmode="decimal" step="0.05" min="0.3" max="5"></label>
       <label class="field"><span>Margin under kjøl (m)</span><input id="st-margin" type="number" inputmode="decimal" step="0.05" min="0" max="5"></label>
     </div>
     <p class="hint" id="st-mindepth"></p>
-    <div class="row2">
-      <label class="field"><span>Snittfart seil (kn)</span><input id="st-sail" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
-      <label class="field"><span>Fart for motor (kn)</span><input id="st-motorspeed" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
-    </div>
-    <div class="row2">
-      <label class="field"><span>Motor når vind under (m/s)</span><input id="st-motorbelow" type="number" inputmode="decimal" step="0.5" min="0" max="15"></label>
-      <label class="field"><span>Veipunkt nådd innen (m)</span><input id="st-arrival" type="number" inputmode="numeric" step="10" min="10" max="1000"></label>
-    </div>
-    <h3>Ruteberegning</h3>
-    <label class="field"><span>Avstand fra land, skjær og grunner (m)</span><input id="st-buffer" type="number" inputmode="numeric" step="10" min="0" max="300"></label>
-    <div class="row2">
-      <label class="field"><span>Komfort: unngå vind over (m/s)</span><input id="st-cwind" type="number" inputmode="decimal" step="1" min="2" max="30"></label>
-      <label class="field"><span>Komfort: unngå bølger over (m)</span><input id="st-cwave" type="number" inputmode="decimal" step="0.1" min="0.2" max="6"></label>
-    </div>
-    <label class="field"><span>Ytelse i forhold til polardiagrammet (%)</span><input id="st-perf" type="number" inputmode="numeric" step="5" min="40" max="120"></label>
-    <p class="hint">Polardiagrammet er anslått for en Bavaria Cruiser 31 i flatt vann med fulle seil. 90 % passer for turseiling med last. Seiler du raskere eller saktere enn appen regner med, juster her.</p>
-    <h3>Visning</h3>
+    <h3>Utseende</h3>
     <fieldset class="choices" id="theme-choices"><legend>Tema</legend>
       <label><input type="radio" name="theme" value="auto"> Automatisk</label>
       <label><input type="radio" name="theme" value="light"> Lyst</label>
       <label><input type="radio" name="theme" value="dark"> Mørkt</label>
       <label><input type="radio" name="theme" value="night"> Nattlys (rødt)</label>
     </fieldset>
+    <fieldset class="choices" id="base-choices"><legend>Kart</legend></fieldset>
+    <h3>Underveis</h3>
+    <label class="check"><input type="checkbox" id="set-shoal"> Varsle når kursen går mot land eller grunt vann</label>
     <label class="check"><input type="checkbox" id="st-coach"> Vis trimråd og steg for steg mens du seiler</label>
-    <label class="check"><input type="checkbox" id="st-hit"> Vis ringer rundt trykkbare sjømerker</label>
-    <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på hele tiden (ellers bare under navigasjon)</label>
     <h3>Hjemmehavn</h3>
     <p class="hint" id="st-home"></p>
-    <div class="actions"><button id="st-sethome" type="button">Bruk kartsenteret som hjemmehavn</button></div>
+    <div class="actions"><button id="go-home" type="button">Vis i kartet</button><button id="st-sethome" type="button">Bruk midten av kartet</button></div>
     <h3>Sikkerhetskopi</h3>
     <p class="hint">Ruter, spor og innstillinger ligger bare på denne enheten – ingenting sendes til noen. Lagre en kopi som fil, så kan du hente dem inn igjen på ny telefon eller nettbrett.</p>
     <div class="actions"><button id="bk-export" type="button">Lagre kopi</button><button id="bk-import" type="button">Hent kopi</button></div>
     <input id="bk-file" type="file" accept="application/json,.json" hidden>
+    <details id="st-more">
+      <summary>Flere innstillinger</summary>
+      <h3>Fart</h3>
+      <div class="row2">
+        <label class="field"><span>Fart for motor (kn)</span><input id="st-motorspeed" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
+        <label class="field"><span>Motor når vind under (m/s)</span><input id="st-motorbelow" type="number" inputmode="decimal" step="0.5" min="0" max="15"></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>Seilfart uten værdata (kn)</span><input id="st-sail" type="number" inputmode="decimal" step="0.1" min="0.5" max="20"></label>
+        <label class="field"><span>Ytelse, i % av polaren</span><input id="st-perf" type="number" inputmode="numeric" step="5" min="40" max="120"></label>
+      </div>
+      <p class="hint">Polaren sier hvor fort båten seiler. Den er anslått for en Bavaria Cruiser 31 i flatt vann med fulle seil. 90 % passer for turseiling med last. Seiler du raskere eller saktere enn appen regner med, juster her.</p>
+      <h3>Ruten</h3>
+      <div class="row2">
+        <label class="field"><span>Avstand fra land og grunner (m)</span><input id="st-buffer" type="number" inputmode="numeric" step="10" min="0" max="300"></label>
+        <label class="field"><span>Punkt nådd innen (m)</span><input id="st-arrival" type="number" inputmode="numeric" step="10" min="10" max="1000"></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>Komfort: vind opptil (m/s)</span><input id="st-cwind" type="number" inputmode="decimal" step="1" min="2" max="30"></label>
+        <label class="field"><span>Komfort: bølger opptil (m)</span><input id="st-cwave" type="number" inputmode="decimal" step="0.1" min="0.2" max="6"></label>
+      </div>
+      <h3>I kartet</h3>
+      <label class="check"><input type="checkbox" id="set-seamarks"> Trykk på sjømerker og fyr for å se hva de betyr</label>
+      <label class="check"><input type="checkbox" id="st-hit"> Vis ringer rundt merkene du kan trykke på</label>
+      <label class="check"><input type="checkbox" id="ov-osm-seamarks"> OpenSeaMap-symboler oppå kartet</label>
+      <p class="hint" id="seamark-status">Zoom inn for å hente sjømerker.</p>
+      <label class="check"><input type="checkbox" id="st-wake"> Hold skjermen på hele tiden (ellers bare underveis)</label>
+      <div class="actions"><button id="clear-track" type="button">Slett spor</button></div>
+    </details>
     <h3>Uten nett</h3>
     <p class="hint" id="st-offline"></p>
     <h3>Om</h3>
@@ -255,9 +267,9 @@
 <div id="disclaimer" class="modal" hidden>
   <div class="modal-card">
     <h2>Velkommen om bord</h2>
-    <p>Seilnav er et hjelpemiddel. Det er ikke et sertifisert navigasjonssystem.</p>
-    <p>Ha alltid offisielle sjøkart eller godkjent kartplotter tilgjengelig, og hold utkikk.</p>
-    <p>Ny i seiling? Trykk <b>Lær</b> nederst. Der kan du øve på skjermen først.</p>
+    <p><b>Trykk på kartet</b> der du vil, og velg seil eller motor. Appen viser ruten, og kursen du skal styre.</p>
+    <p>Seilnav er et hjelpemiddel, ikke et sertifisert navigasjonssystem. Ha alltid kartplotter eller offisielle sjøkart om bord, og hold utkikk.</p>
+    <p>Ny i seiling? Under <b>Mer</b> ligger en seilskole, der du kan øve på skjermen først.</p>
     <button id="disclaimer-ok" class="primary" type="button">Forstått</button>
   </div>
 </div>

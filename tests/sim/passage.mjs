@@ -73,7 +73,7 @@ let subFlips = 0;
 const taps = arg('--taps') ? tapper(t, stream(seedNo * 104729 + 31)) : null;
 const each = async (w, out) => {
   // Tekst som avslører en regnefeil
-  for (const k of ['main', 'sub', 'note', 'alert', 'instr', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
+  for (const k of ['main', 'sub', 'note', 'alert', 'card', 'wind', 'tag', 'why']) if (/NaN|undefined|Infinity|null|\[object/.test(w[k] || '')) bad.push(`${out.secs}: ${k}: ${w[k]}`);
   const a = t.assist, k = t.nav.idx - 1;
   if (a && a.side && (a.mode === 'tack' || a.mode === 'direct') && k >= 0 && k < sailed.length) {
     if (on.idx === k && on.side !== a.side) sailed[k]++;

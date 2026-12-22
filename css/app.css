@@ -32,7 +32,7 @@ body {
   position: fixed; inset: 0;
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.45 var(--font); overflow: hidden;
-  display: grid; grid-template-rows: auto 1fr auto;
+  display: grid; grid-template-rows: auto 1fr;
   -webkit-tap-highlight-color: transparent;
 }
 button, input, select { font: inherit; color: inherit; }
@@ -40,48 +40,23 @@ h2 { font-size: 20px; margin: 0; line-height: 1.2; }
 h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- Instrumentlinje ---------- */
+/* ---------- Øverst: en smal stripe bak klokka på telefonen, og øvelsen i en prøveseilas ---------- */
 #instr {
   background: var(--brand); color: var(--brand-ink);
-  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px) 6px calc(env(safe-area-inset-left) + 10px);
+  padding: env(safe-area-inset-top) calc(env(safe-area-inset-right) + 12px) 0 calc(env(safe-area-inset-left) + 12px);
   z-index: 1000; position: relative;
 }
-#instr-grid { display: flex; gap: 2px 8px; }
-.cell { flex: 1 1 0; }
-.cell.wind { flex-grow: 1.3; } /* retning og styrke i samme rute */
-@media (max-width: 700px) {
-  #instr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); }
-  .cell.wind:last-child { grid-column: span 2; }
-}
-#gps-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+#gps-row { display: none; }
+:root.drill #gps-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+#gps { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+#gps .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 #gps-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cell { padding: 2px 0; }
-.cell .k { font-size: 11px; opacity: .75; letter-spacing: .02em; }
-.cell .v { font-size: clamp(18px, 5.1vw, 28px); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cell .v small { font-size: 13px; font-weight: 600; opacity: .8; margin-left: 2px; }
-.cell.wide .v { font-size: clamp(15px, 4.2vw, 19px); padding-top: 3px; }
-.cell.warn .v { color: #ffb4b4; }
-/* Tallene skal få plass i rutene på alle skjermer: fra den minste telefonen til nettbrett på høykant og tvers */
-@media (max-width: 400px) { .cell .v small { font-size: 12px; margin-left: 1px; } }
-@media (max-width: 359px) { #instr-grid { gap: 2px 6px; } .cell .k { font-size: 10px; letter-spacing: 0; } .cell .v { font-size: 16px; } .cell .v small { font-size: 10px; } .cell.wide .v { font-size: 14px; } }
-@media (min-width: 701px) { .cell .v { font-size: clamp(20px, 2.7vw, 28px); } .cell.wide .v { font-size: clamp(16px, 2.1vw, 22px); } }
-@media (min-width: 701px) and (max-width: 900px) { .cell .v small { font-size: 12px; margin-left: 1px; } }
-:root[data-theme=night] .cell.warn .v { color: var(--ink); text-decoration: underline; }
-#gps { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .85; }
-#gps .dot { width: 8px; height: 8px; border-radius: 50%; background: #999; flex: none; }
-#gps.ok .dot { background: #4ade80; }
-#gps.weak .dot { background: #fbbf24; }
-#gps.err .dot { background: #f87171; }
-:root[data-theme=night] #gps .dot { background: var(--ink) !important; }
-.navbtns { display: flex; gap: 6px; align-items: center; flex: none; }
-.navbtns[hidden] { display: none; }
 /* Prøveseilas: egen farge øverst og på båten, så ingen tror at dette er den virkelige posisjonen */
 :root.drill { --brand: #6d28d9; --brand-ink: #ffffff; --sim: #6d28d9; }
 :root.drill[data-theme=night] { --brand: #2a0000; --brand-ink: #ff4433; --sim: #ff4433; }
 :root.drill .boat svg path { fill: var(--sim); }
-#gps.sim { opacity: 1; font-weight: 700; }
-#gps.sim .dot { background: currentColor; }
-.navbtns button { background: rgba(255,255,255,.16); border: 0; border-radius: 8px; min-height: 36px; padding: 0 10px; color: inherit; font-weight: 600; font-size: 13px; }
+.drillbtns { display: flex; gap: 6px; flex: none; }
+.drillbtns button { background: rgba(255,255,255,.16); border: 0; border-radius: 10px; min-height: 40px; padding: 0 14px; color: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
 
 /* ---------- Kart ---------- */
 #map { width: 100%; height: 100%; background: #aad3df; }
@@ -110,34 +85,62 @@ h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600;
 .wp.done { opacity: .55; }
 :root[data-theme=night] .wp { color: #000; border-color: #000; }
 
-/* ---------- Bunnlinje ---------- */
-#bar {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(72px, 1fr); /* «Innstillinger» trenger mest plass */
-  background: var(--panel); border-top: 1px solid var(--line);
-  padding: 4px calc(env(safe-area-inset-right) + 4px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 4px);
-  z-index: 1000;
-}
-#bar button {
-  border: 0; background: none; color: var(--ink); min-height: 52px; border-radius: 10px;
-  display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 12px; cursor: pointer;
-}
-#bar button svg { width: 24px; height: 24px; fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-#bar button[aria-pressed=true], #bar button.on { color: var(--accent); background: var(--btn); }
+/* Målet og starten på ruten (punktene med tall vises bare mens du justerer ruten) */
+.pin { width: 34px; height: 44px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }
+.pin svg { display: block; width: 100%; height: 100%; }
+.pin path { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+.pin circle { fill: #fff; }
+.startdot { width: 16px; height: 16px; border-radius: 50%; background: var(--casing); border: 4px solid var(--tack); }
+:root[data-theme=night] .pin path { stroke: #000; }
+:root[data-theme=night] .pin circle { fill: #000; }
+
+/* Vinden der båten er, øverst til venstre, og «min posisjon», rett over kortet nederst */
+.windbadge { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 4px 13px 4px 7px; border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 1px 6px rgba(0,0,0,.35); text-align: left; cursor: pointer; }
+.windbadge svg { width: 34px; height: 34px; flex: none; fill: var(--c, #22c55e); stroke: rgba(0,0,0,.55); stroke-width: 1; }
+.windbadge b { display: block; font-size: 18px; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.windbadge small { display: block; font-size: 13px; line-height: 1.2; color: var(--muted); white-space: nowrap; }
+.windbadge.none svg { visibility: hidden; width: 0; }
+:root[data-theme=night] .windbadge svg { fill: var(--ink); stroke: #000; }
+.follow { width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 1px 6px rgba(0,0,0,.35); cursor: pointer; }
+.follow svg { width: 26px; height: 26px; fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.follow[aria-pressed=true] { color: var(--accent); }
+.leaflet-bottom.leaflet-right { bottom: var(--under, 0px); } /* --under settes av appen: så mye kortet dekker nederst */
+
+/* Kursen på hvert strekk. Strekket som seiles nå, har fylt felt; strekkene etterpå har bare kant */
+.crs { position: absolute; transform: translate(-50%, -50%); padding: 0 7px; border-radius: 12px; background: var(--tack); color: #fff; border: 2px solid var(--casing); font: 700 15px/21px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.crs.later { background: var(--casing); color: var(--tack); border-color: var(--tack); }
+.crs.word { padding: 0 10px; border-radius: 14px; border-width: 0; font-size: 14px; line-height: 26px; }
+:root[data-theme=dark] .crs { color: #06101a; }
+:root[data-theme=dark] .crs.later { color: var(--tack); }
+:root[data-theme=night] .crs { color: #000; box-shadow: none; }
+:root[data-theme=night] .crs.later { color: var(--tack); }
 
 /* ---------- Ark (bottom sheet / sidepanel) ---------- */
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
-  max-height: 62vh; display: flex; flex-direction: column;
+  max-height: 72vh; display: flex; flex-direction: column;
   background: var(--panel); color: var(--ink);
   border-radius: 16px 16px 0 0; box-shadow: var(--shadow); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .sheet[hidden] { display: none; }
+#sheet-wx { max-height: 58vh; } /* kartet med pilene skal synes over */
+@media (min-width: 820px) { #sheet-wx { max-height: calc(100vh - 190px); } }
+.sheet-head > div { flex: 1; }
+.back { display: block; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: 15px; min-height: 36px; padding: 0 14px 0 0; margin: -8px 0 0; cursor: pointer; }
+.back[hidden] { display: none; }
+/* «Mer»: én rad for hvert valg */
+.rows { display: grid; }
+.rows button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 12px; min-height: 62px; padding: 9px 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; cursor: pointer; }
+.rows button:last-child { border-bottom: 0; }
+.rows b { font-size: 17px; font-weight: 600; line-height: 1.25; }
+.rows small { grid-column: 1; font-size: 13.5px; line-height: 1.3; color: var(--muted); }
+.rows [data-sheet]::after { content: ''; grid-column: 2; grid-row: 1 / span 2; width: 9px; height: 9px; margin-right: 4px; border: solid var(--muted); border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
 .sheet-body { overflow-y: auto; padding: 6px 16px 18px; -webkit-overflow-scrolling: touch; }
 .close { border: 0; background: var(--btn); color: var(--btn-ink); width: 40px; height: 40px; border-radius: 50%; font-size: 24px; line-height: 1; cursor: pointer; }
 @media (min-width: 820px) {
-  .sheet { left: calc(env(safe-area-inset-left) + 12px); right: auto; width: 400px; bottom: calc(76px + env(safe-area-inset-bottom)); top: auto; max-height: calc(100vh - 200px); border-radius: 16px; border: 1px solid var(--line); padding-bottom: 0; }
+  .sheet { left: calc(env(safe-area-inset-left) + 12px); right: auto; width: 400px; bottom: max(12px, env(safe-area-inset-bottom)); top: auto; max-height: calc(100vh - 110px); border-radius: 16px; border: 1px solid var(--line); padding-bottom: 0; }
 }
 
 .field { display: grid; gap: 3px; margin: 8px 0; }
@@ -153,20 +156,14 @@ h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600;
 .choices input { accent-color: var(--accent); }
 .hint { font-size: 13px; color: var(--muted); margin: 6px 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.actions button, .toggle {
+.actions button {
   min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--btn); color: var(--btn-ink); cursor: pointer; font-weight: 600;
 }
-.toggle { width: 100%; margin-top: 6px; }
-.toggle[aria-pressed=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .primary { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
-:root[data-theme=night] .primary, :root[data-theme=night] .toggle[aria-pressed=true] { color: #000 !important; }
+:root[data-theme=night] .primary { color: #000 !important; }
 .danger { color: var(--danger) !important; }
 
-.summary { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 12px 0 6px; }
-.summary div { background: var(--btn); border-radius: 10px; padding: 8px 10px; }
-.summary b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-.summary span { font-size: 12px; color: var(--muted); }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -216,47 +213,79 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 :root[data-theme=night] .leaflet-overlay-pane path.casing { stroke: #000; }
 
 /* «Slå her»: der den blå streken svinger */
-.turnmark { position: relative; }
-.turnmark i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--casing); border: 5px solid var(--tack); }
-.turnmark b { position: absolute; left: 14px; top: -14px; padding: 3px 9px; border-radius: 14px; background: var(--tack); color: #fff; font-size: 14px; line-height: 1.4; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
-.turnmark.left b { left: auto; right: 14px; }
-.turnmark.under b { left: auto; right: -16px; top: 15px; }
-.turnmark.left.under b { left: -16px; right: auto; }
-:root[data-theme=dark] .turnmark b { color: #06101a; }
-:root[data-theme=night] .turnmark b { color: #000; box-shadow: none; }
+.turnmark { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--casing); border: 5px solid var(--tack); }
 
-/* Nederst i kartet: varsel, MOB og seilassistent */
+/* ---------- Nederst: varselet, og kortet som viser hva du skal gjøre nå ---------- */
 #dock {
-  position: fixed; left: calc(env(safe-area-inset-left) + 8px); right: calc(env(safe-area-inset-right) + 8px);
-  bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 1050;
-  /* --dock-top settes av appen til rett under MOB-knappen: panelene vokser aldri opp over den */
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1050;
+  /* --dock-top settes av appen til rett under MOB-knappen: kortet vokser aldri opp over den */
   top: var(--dock-top, auto);
-  display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; pointer-events: none;
+  display: flex; flex-direction: column; justify-content: flex-end; pointer-events: none;
 }
 #dock > * { pointer-events: auto; flex: none; }
-#dock > #assist { flex: 0 1 auto; min-height: 0; } /* krymper og ruller når det er trangt om plassen */
-/* Zoom og MOB ligger alltid over panelene nederst */
-.leaflet-top.leaflet-right { z-index: 1060; }
 #dock [hidden] { display: none !important; }
-.tag:empty { display: none; }
-#assist.soon .assist-sub { font-weight: 700; }
-@media (min-width: 700px) { #dock { right: auto; width: 400px; top: auto; } }
+#card {
+  display: flex; flex-direction: column; gap: 10px; background: var(--panel); color: var(--ink);
+  border-radius: 18px 18px 0 0; box-shadow: var(--shadow); border-top: 1px solid var(--line);
+  padding: 12px calc(env(safe-area-inset-right) + 14px) max(12px, env(safe-area-inset-bottom)) calc(env(safe-area-inset-left) + 14px);
+}
+#dock > #card { flex: 0 1 auto; min-height: 0; } /* krymper, og forklaringen ruller, når det er trangt om plassen */
+#card > * { flex: none; }
+#card > #assist { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.sheet-open #card { visibility: hidden; } /* et åpent ark ligger på samme sted */
+/* Zoom og MOB ligger alltid over kortet */
+.leaflet-top.leaflet-right { z-index: 1060; }
+@media (min-width: 700px) {
+  #dock { left: calc(env(safe-area-inset-left) + 12px); right: auto; width: 400px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+  #card { border-radius: 18px; border: 1px solid var(--line); padding: 12px 14px; }
+}
+#card-foot { display: flex; align-items: center; gap: 8px; }
+#card-text { flex: 1; margin: 0; display: grid; gap: 1px; }
+#card-text b { font-size: 18px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+#card-text span { font-size: 14px; line-height: 1.3; color: var(--muted); }
+#card-text b:empty, #card-text span:empty { display: none; }
+#card.nav #card-text b { font-size: 15px; font-variant-numeric: tabular-nums; }
+#card.nav #card-text span { font-variant-numeric: tabular-nums; }
+#card #card-text .bad { color: var(--danger); font-weight: 600; }
+#card-foot button, .c-go button { flex: none; min-height: 54px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--btn); color: var(--btn-ink); font-size: 17px; font-weight: 700; cursor: pointer; }
+#card-foot .primary { flex: 1; font-size: 19px; }
+.c-head { display: flex; align-items: center; gap: 12px; }
+.c-head p { flex: 1; margin: 0; display: grid; }
+.c-head p b { font-size: 20px; line-height: 1.2; }
+.c-head p span { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.c-head .seg { flex: 1; margin: 0; }
+.c-go { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.c-go button { font-size: 19px; }
+.c-time { margin: 10px 0 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
+.c-time b { font-size: 32px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.c-time span { font-size: 18px; font-variant-numeric: tabular-nums; }
+.c-time.wait b { font-size: 22px; }
+.c-line { margin: 2px 0 0; font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.c-line .hot, .c-obs { color: var(--warn); font-weight: 600; }
+.c-obs { margin: 2px 0 0; font-size: 15px; }
+.c-status { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.c-status:empty { display: none; }
+.c-bad { margin-top: 8px; border-left: 6px solid #dc2626; background: var(--btn); border-radius: 10px; padding: 8px 12px; font-size: 15px; }
+.c-bad button { display: block; min-height: 44px; margin-top: 6px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--panel); color: var(--accent); font-weight: 700; cursor: pointer; }
+#alert { margin: 0 8px 8px; }
+@media (min-width: 700px) { #alert { margin: 0 0 8px; } }
 #alert { background: #b91c1c; color: #fff; border-radius: 12px; padding: 10px 14px; font-size: 16px; box-shadow: var(--shadow); }
 #alert b { font-size: 18px; }
 :root[data-theme=night] #alert { background: #2a0000; color: var(--ink); border: 2px solid var(--ink); }
-#mobbar { background: var(--panel); color: var(--ink); border: 3px solid #dc2626; border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); display: grid; gap: 6px; }
+#mobbar { display: grid; gap: 8px; }
+#card.mob { border-top: 5px solid #dc2626; }
 .mob-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mob-main b { background: #dc2626; color: #fff; padding: 2px 10px; border-radius: 8px; font-size: 18px; }
-.mob-where { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mob-where { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mob-sub { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
-.mob-sub button { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--btn-ink); font-weight: 600; }
+.mob-sub button { min-height: 50px; padding: 0 16px; border-radius: 12px; border: 0; background: var(--btn); color: var(--btn-ink); font-weight: 600; }
 .mobbtn { width: 46px; height: 46px; border-radius: 50%; border: 2px solid #fff; background: #dc2626; color: #fff; font-weight: 800; font-size: 12px; letter-spacing: .02em; box-shadow: 0 1px 5px rgba(0,0,0,.45); cursor: pointer; padding: 0; }
 :root[data-theme=night] .mobbtn, :root[data-theme=night] .mob-main b, :root[data-theme=night] .mobmark { background: #400; color: var(--ink); border-color: var(--ink); }
 .mobmark { background: #dc2626; color: #fff; font-weight: 800; font-size: 12px; border: 2px solid #fff; border-radius: 6px; text-align: center; line-height: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .boat.stale { opacity: .45; }
 
 /* Prøveseilas: teksten og «Slå»-knappen, nederst der tommelen er */
-#drillbar { display: flex; align-items: center; gap: 10px; background: var(--panel); color: var(--ink); border: 2px solid var(--sim); border-radius: 14px; box-shadow: var(--shadow); padding: 6px 6px 6px 14px; }
+#drillbar { display: flex; align-items: center; gap: 10px; }
 #dr-text { flex: 1; font-size: 14.5px; line-height: 1.3; font-weight: 600; }
 #drillbar button { flex: none; min-width: 96px; min-height: 54px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--btn); color: var(--btn-ink); font-size: 19px; font-weight: 700; cursor: pointer; }
 #drillbar button:disabled { opacity: .45; cursor: default; }
@@ -264,19 +293,13 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 :root[data-theme=night] #drillbar #dr-turn.now, :root[data-theme=night] #drillbar #dr-again { color: #000; }
 #drillbar #dr-again { font-size: 16px; }
 
-/* Seilassistent */
-#assist {
-  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
-  max-height: 46vh; overflow-y: auto;
-}
-#assist[hidden] { display: none; }
-#assist.urgent { border: 2px solid var(--accent); }
-#assist.warn { border: 2px solid var(--danger); }
-.assist-main { display: block; width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 10px 14px; cursor: pointer; }
+/* Rådet underveis: kursen du skal styre, og det neste som skjer */
+#card.urgent { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent), var(--shadow); }
+.assist-main { display: block; width: 100%; border: 0; background: none; color: inherit; text-align: left; padding: 0; cursor: pointer; }
 .assist-flow { display: flow-root; pointer-events: none; } /* trykket skal alltid treffe knappen, også når innholdet byttes under fingeren */
 .assist-flow > * { display: block; }
 .assist-flow > * + * { margin-top: 2px; }
-.assist-flow > .assist-fig { float: right; margin: 0 -4px 2px 10px; } /* teksten flyter rundt figuren, så panelet blir så lavt som mulig */
+.assist-flow > .assist-fig { float: right; clear: right; margin: 2px 0 2px 10px; } /* teksten flyter rundt figuren, så panelet blir så lavt som mulig */
 .fig { display: block; width: 80px; height: 80px; border-radius: 50%; background: var(--btn); }
 .f-hull { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
 .f-sail { fill: none; stroke: var(--tack); stroke-width: 3.4; stroke-linecap: round; }
@@ -294,21 +317,23 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 .assist-coach .step i { font-style: normal; font-weight: 700; font-size: 13px; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--tack); color: var(--panel); }
 .assist-coach .reef { color: var(--warn); font-weight: 600; }
 .assist-flow > .assist-head { display: flex; align-items: baseline; gap: 2px 10px; flex-wrap: wrap; }
-.assist-head b { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; text-wrap: balance; }
-.tag { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: var(--btn); }
-.assist-sub { font-size: 15px; font-variant-numeric: tabular-nums; }
-#assist.urgent .assist-sub { color: var(--accent); font-weight: 700; }
-.assist-why { font-size: 13px; color: var(--accent); font-weight: 600; }
-/* Helt små telefoner: alle stegene i et slag eller en jibb skal vises uten å rulle */
+.assist-head b { font-size: clamp(30px, 9.6vw, 42px); line-height: 1.08; letter-spacing: -.01em; font-variant-numeric: tabular-nums; text-wrap: balance; }
+.assist-flow > .tag { display: inline-block; font-size: 14px; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: var(--btn); margin-top: 6px; }
+.assist-flow > .tag:empty, #assist:not(.open) .tag { display: none; } /* halsen står i forklaringen */
+.assist-flow > .assist-sub { font-size: 20px; line-height: 1.25; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; text-wrap: balance; }
+#assist.urgent .assist-sub { color: var(--accent); }
+.assist-flow > .assist-why { float: right; margin: 0 0 4px 12px; padding: 7px 12px; border-radius: 14px; background: var(--btn); font-size: 14px; line-height: 1.2; font-weight: 600; color: var(--btn-ink); }
+/* Helt små telefoner: alle stegene i et slag eller en jibb skal vises uten å rulle, og kortet skal ikke bli høyere enn det må */
 @media (max-width: 359px) {
-  .assist-main { padding: 8px 12px; }
-  .assist-head b { font-size: 24px; }
-  .assist-flow > .assist-fig { transform: scale(.8); transform-origin: 100% 0; margin: 0 -4px -14px -4px; }
+  #card-foot button { padding: 0 13px; font-size: 16px; }
+  #card.nav #card-text span { font-size: 13px; }
+  .assist-flow > .assist-sub { font-size: 17px; }
+  .assist-flow > .assist-fig { transform: scale(.8); transform-origin: 100% 0; margin: 0 0 -14px -4px; }
   .assist-flow > .assist-coach { font-size: 14px; line-height: 1.25; margin-top: 4px; }
   .assist-coach > * + * { margin-top: 3px; }
   .assist-coach > .step { gap: 6px; }
 }
-.assist-explain { margin: 0; padding: 0 14px 12px 32px; font-size: 14px; display: grid; gap: 4px; }
+.assist-explain { margin: 0; padding: 10px 0 12px 18px; font-size: 14px; display: grid; gap: 4px; }
 
 /* Vind- og strømpiler */
 .wx { display: grid; justify-items: center; pointer-events: none; }
@@ -333,7 +358,7 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 
 /* Legg-til-modus */
 #addchip {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 1060;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 1060;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 26px;
   background: var(--panel); color: var(--ink); border: 2px solid var(--accent); box-shadow: var(--shadow); max-width: calc(100vw - 16px);
 }
@@ -364,30 +389,19 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 :root[data-theme=night] .seg button[aria-checked=true] { background: #000; outline: 1px solid var(--accent); }
 .actions.big button { flex: 1; min-height: 54px; font-size: 18px; font-weight: 700; }
 .actions.big { flex-wrap: wrap; }
-.actions.big .second { flex-basis: 100%; min-height: 46px; font-size: 16px; font-weight: 600; }
 .field.dep { margin-top: 10px; }
 .empty { padding: 8px 0; font-size: 16px; }
 details { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 6px; }
 details summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; color: var(--muted); }
 .leaflet-popup-content .popup-actions .primary { font-weight: 700; }
-.segrow { display: flex; flex-wrap: wrap; gap: 0 8px; }
-.segrow .seg { flex: 1 1 150px; }
-.seg button { font-size: 14px; padding: 0 4px; white-space: nowrap; }
-#sheet-route .summary { margin: 4px 0; gap: 6px; }
-#sheet-route .summary div { padding: 6px 8px; }
-#sheet-route .summary b { font-size: 18px; }
-#sheet-route .fromto { margin: 2px 0 4px; }
+.seg button { font-size: 15px; padding: 0 4px; white-space: nowrap; }
 .landrow { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .landrow button { border: 0; background: none; padding: 10px 0 10px 4px; margin: -10px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
-#sheet-route .actions.big { margin-top: 6px; }
-#sheet-route { max-height: 56vh; }
-@media (min-width: 820px) { #sheet-route { max-height: calc(100vh - 200px); } }
-
 /* Seilassistent: merknader, vindjustering og knapper */
-.assist-note { font-size: 14px; font-weight: 600; color: var(--danger); }
-.assist-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+.assist-flow > .assist-note { font-size: 15px; font-weight: 600; color: var(--danger); margin-top: 4px; }
+.assist-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 2px; }
 .assist-actions button, .wf-row button { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); color: var(--btn-ink); font-weight: 600; cursor: pointer; }
-.windfix { padding: 2px 14px 12px; display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+.windfix { padding: 2px 0 4px; display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .wf-row { display: grid; grid-template-columns: 72px 1fr 72px; align-items: center; gap: 8px; text-align: center; }
 .wf-row b { font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
 
@@ -407,7 +421,7 @@ details summary { min-height: 44px; display: flex; align-items: center; font-wei
 /* ---------- Seilskolen ---------- */
 #sheet-school { max-height: 86vh; }
 #school-body { padding-bottom: 28px; }
-@media (min-width: 820px) { #sheet-school { width: 460px; max-height: calc(100vh - 170px); } }
+@media (min-width: 820px) { #sheet-school { width: 460px; max-height: calc(100vh - 110px); } }
 .school-intro { font-size: 14px; }
 .drillcard { background: var(--btn); border-radius: 14px; padding: 10px 14px 12px; margin: 10px 0; font-size: 15px; display: grid; gap: 8px; }
 .drillcard p { margin: 0; }

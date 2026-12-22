@@ -39,6 +39,7 @@ ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" tim
  *  met: 'ok' | 'down' (MET svarer ikke) | 'hang' (forespørslene blir hengende, som med dårlig dekning), device: Playwright-enhet (standard iPhone 13), realTiles: hent ekte kartblad
  *  sw: true = service workeren kjører (kartblad hentes da på ordentlig; bruk sammen med realTiles)
  *  time: 'ÅÅÅÅ-MM-DDTtt:mm:ss+02:00' = klokka i appen settes til dette tidspunktet (og kan spoles)
+ *  fresh: true = kartet er ikke rørt ennå: ved den første posisjonen viser det båten
  *  clock: true = klokka i nettleseren kan spoles (sail() går da ca. 20 ganger raskere enn virkeligheten)
  * Gir {browser, page, errs, gps(lat, lng, {kn, cog, acc}), state: {met}} – gps() sender en posisjon til appen.
  */
@@ -90,7 +91,10 @@ async function open(opts = {}) {
   }, { view: opts.view || { lat: 59.84, lng: 5.56, zoom: 12 }, storage: opts.storage });
   if (opts.clock || opts.time) await page.clock.install({ time: new Date(base) });
   await page.goto(BASE + (opts.query || ''));
-  await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'), null, { timeout: 15000 });
+  // Klar når kortet nederst sier noe (tomt kart, en tur, navigasjon eller MOB)
+  await page.waitForFunction(() => { const e = id => document.getElementById(id); return !!e('card-main').textContent || !e('card-trip').hidden || !e('mobbar').hidden; }, null, { timeout: 15000 });
+  // Kartet er flyttet for hånd (til opts.view): da flytter ikke appen det til båten når den første posisjonen kommer
+  if (!opts.fresh) await page.evaluate(() => document.getElementById('map').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
   const gps = (lat, lng, o) => page.evaluate(([la, ln, oo]) => window.__gps(la, ln, oo), [lat, lng, o || {}]);
   return { browser, ctx, page, errs, gps, state, clock: !!(opts.clock || opts.time) };
 }
@@ -116,32 +120,45 @@ async function sail(app, from, cog, kn, seconds, each) {
   return { lat, lng };
 }
 
-/** Tilstanden appen viser: rådet i assistenten, varsellinja og instrumentene. */
+/**
+ * Det som står på skjermen: rådet (main, sub, note, og halsen i tag, som ellers står i forklaringen), varselet, MOB, beskjeden øverst,
+ * teksten nederst i kortet (foot, foot2), og tallene i den: sog, cog, eta («15:40»), rest (nm), og vinden øverst: { dir, ms, text }.
+ */
 async function view(page) {
   return page.evaluate(() => {
-    const t = sel => { const e = document.querySelector(sel); return e && e.getClientRects().length ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
-    const cells = {};
-    document.querySelectorAll('#instr-grid .cell').forEach(c => { cells[c.querySelector('.k').textContent.trim()] = c.querySelector('.v').textContent.replace(/\s+/g, ' ').trim(); });
-    return { main: t('#assist .assist-head b'), tag: t('#assist .tag'), sub: t('#assist .assist-sub'), note: t('#assist .assist-note'),
-      alert: t('#alert'), mob: t('#mobbar'), gps: t('#gps-text'), toast: t('#toast'), cells };
+    const e = s => document.querySelector(s), tidy = x => x.replace(/\s+/g, ' ').trim(), num = x => (x ? +x.replace(',', '.') : null);
+    const t = s => { const q = e(s); return q && q.getClientRects().length ? tidy(q.textContent) : ''; };
+    const foot = t('#card-main'), foot2 = t('#card-sub'), wind = /Vind fra (\d+)° \(\S+\), (\d+) m\/s/.exec(e('#btn-wind').getAttribute('aria-label') || '');
+    return { main: t('#as-main'), tag: t('#as-main') ? tidy(e('#as-tag').textContent) : '', sub: t('#as-sub'), note: t('#as-note'),
+      alert: t('#alert'), mob: t('#mobbar'), gps: tidy(e('#gps-text').textContent), toast: t('#toast'), foot, foot2,
+      sog: num((/([\d,]+) kn/.exec(foot) || [])[1]), cog: num((/Nå (\d+)°/.exec(foot) || [])[1]), eta: (/Framme .*?(\d\d:\d\d)/.exec(foot2) || [])[1] || '', rest: num((/([\d,]+) nm/.exec(foot2) || [])[1]),
+      wind: { dir: wind ? +wind[1] : null, ms: wind ? +wind[2] : null, text: t('#btn-wind') } };
   });
 }
 
-/** «Seil hit» til punktet midt i kartutsnittet (langt trykk), og vent til ruten er beregnet. */
-async function sailTo(app) {
-  const { page } = app;
-  const box = await page.locator('#map').boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+/** Trykk på et sted i kartet: x og y er andeler av kartflaten (standard: midten). */
+async function tapMap(app, x = 0.5, y = 0.5) {
+  const box = await app.page.locator('#map').boundingBox();
+  await app.page.mouse.click(box.x + box.width * x, box.y + box.height * y);
   await tick(app, 400);
-  await page.click('.leaflet-popup-content [data-a=go]');
+}
+/** Turen til punktet midt i kartutsnittet: trykk på kartet, velg seil (eller motor), og vent til ruten er beregnet. */
+async function sailTo(app, mode = 'sail') {
+  await tapMap(app);
+  await app.page.click(`#card-pick [data-go=${mode}]`);
   await routeReady(app);
 }
 async function routeReady(app) {
   for (let i = 0; i < 480; i++) {
     await tick(app, 250);
-    if (await app.page.evaluate(() => { const t = document.querySelector('#rt-summary').textContent; return /Distanse/.test(t) && !/Finner trygg rute|Henter vind/.test(t); })) break;
+    if (await app.page.evaluate(() => { const t = document.querySelector('#rt-summary').textContent; return /framme/.test(t) && !/Finner trygg rute|henter vind/.test(t); })) break;
   }
   await tick(app, 1200);
+}
+/** Åpner et valg under «Mer»: menu(app, '#btn-wx'). Uten valg: bare «Mer». */
+async function menu(app, sel) {
+  await app.page.click('#btn-more'); await tick(app, 200);
+  if (sel) { await app.page.click(sel); await tick(app, 300); }
 }
 
 /**
@@ -171,14 +188,14 @@ async function follow(app, from, opts = {}) {
     if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
     if (w.alert) out.alerts++;
     if (opts.shallow && out.secs % 5 === 0 && await opts.shallow(out.pos)) { out.aground++; if (opts.verbose) console.log(`     ! på grunt vann: ${out.pos.lat.toFixed(5)}, ${out.pos.lng.toFixed(5)}`); }
-    const e = mins(w.cells['ETA mål']);
+    const e = mins(w.eta);
     if (out.eta0 == null && !isNaN(e)) out.eta0 = e;
     if (!isNaN(e)) out.etaDrift = Math.max(out.etaDrift, Math.abs(((e - out.eta0 + 720) % 1440) - 720));
     return w;
   };
   let w = await view(page);
   for (let step = 0; step < 4000 && out.boards.length < (opts.maxBoards || 30); step++) {
-    if (!w.main) { out.end = out.toasts.some(t => /Fremme/.test(t)) ? 'fremme' : 'uten råd'; break; }
+    if (!w.main) { out.end = /^Du er framme/.test(w.foot) ? 'fremme' : 'uten råd'; break; }
     if (/^Nær målet/.test(w.main)) { note(w, 'stopp'); out.end = 'nær målet'; break; }
     const steer = /styr (\d+)°/i.exec(w.main);
     if (steer) {
@@ -198,8 +215,7 @@ async function follow(app, from, opts = {}) {
     }
     if (/^Fortsett på denne baugen/.test(w.main) && cog != null) { w = await second(cog, 5.1); if (out.boards.length) out.boards[out.boards.length - 1].secs++; note(w, `${cog}°`); continue; }
     // «Trangt» eller «Grunt her»: ingen kurs å seile. Da går mannskapet for motor langs rutelinjen.
-    const m = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub), key = Object.keys(w.cells).find(k => /^Peiling/.test(k));
-    const brg = m ? +m[1] : key ? +/\d+/.exec(w.cells[key])[0] : null;
+    const m = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub), brg = m ? +m[1] : null;
     if (brg == null) { out.end = 'uten råd'; break; }
     out.tight++; cog = brg;
     for (let i = 0; i < 10; i++) { w = await second(brg, 4); note(w, `motor ${brg}°`); if (!w.main || /styr \d+°|^Nær målet/i.test(w.main)) break; }
@@ -223,4 +239,4 @@ const done = async (app, more = false) => {
   process.exitCode = failures ? 1 : 0;
 };
 
-module.exports = { open, sail, sailTo, routeReady, follow, tick, view, text, check, done, BASE };
+module.exports = { open, sail, tapMap, sailTo, routeReady, menu, follow, tick, view, text, check, done, BASE };

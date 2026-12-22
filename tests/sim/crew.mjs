@@ -74,7 +74,7 @@ export function gybeWatch(out) {
   let prep = -999;
   return (cog, v, a, sailing) => {
     if (/^(Jibb|Slå|Skift baug) nå/.test(v.main)) said = out.secs;
-    if (/Gjør klar til/.test(v.coach || '')) prep = out.secs;
+    if (/Gjør klar til/.test(v.coach || '') || /^(Jibb|Slå|Skift baug) (om|ved) /.test(v.sub)) prep = out.secs;
     const w = a && a.wind;
     if (!sailing || !w || cog == null) { was = null; return; }
     // Rett bakfra: bommen blir stående der den er. Har appen nettopp sagt «Jibb nå», er jibben gjort, selv om kursen ikke viser det ennå.
@@ -135,7 +135,7 @@ export async function follow(t, from, opts = {}) {
   while (out.secs < (opts.maxSecs || 6000)) {
     const w = view();
     if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
-    if (!w.main) { out.end = out.toasts.some(x => /Fremme/.test(x)) ? 'fremme' : 'uten råd'; break; }
+    if (!w.main) { out.end = /^Du er framme/.test(w.card) || out.toasts.some(x => /framme/.test(x)) ? 'fremme' : 'uten råd'; break; }
     if (/^Nær målet/.test(w.main)) { out.end = 'nær målet'; break; }
     // Appen ber om en ny rute herfra: mannskapet trykker på knappen (høyst én gang i minuttet) og venter til ruten er klar
     // heed: har det stått «Grunt i veien» i 15 sekunder, tar mannskapet også imot forslaget i merknaden («Du kan også lage en ny rute herfra»)
@@ -181,8 +181,8 @@ export async function follow(t, from, opts = {}) {
       }
     } else if (/^Fortsett på denne baugen/.test(w.main) && cog != null) { byWind = true; /* hold kursen */ } else {
       // «Trangt» eller «Grunt i veien»: ingen kurs å seile. Da går mannskapet for motor mot peilingen appen oppgir.
-      const e = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub), pk = /Peiling pkt \d+(\d{3})°/.exec(w.instr);
-      const brg = e ? +e[1] : pk ? +pk[1] : null;
+      const e = /(?:peiler|rutelinjen,) (\d+)°/.exec(w.sub);
+      const brg = e ? +e[1] : null;
       if (brg == null) { out.end = 'uten råd: ' + w.main; break; }
       out.tight++; cog = told = brg; hdg = brg; trim = 0; speed = 4; power = true;
     }

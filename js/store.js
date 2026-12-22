@@ -38,8 +38,7 @@ export const DEFAULT_SETTINGS = {
   perf: 0.9,            // ytelse i forhold til polardiagrammet (turseiling med last)
   wxWind: true,         // vindpiler i kartet
   wxCur: false,         // strømpiler i kartet
-  showTacks: true,      // vis slag som stiplet sikksakk på etapper som må krysses
-  coach: true,          // vis seilfigur, trimråd og steg for steg i seilassistenten
+  coach: false,         // vis seilfigur, trimråd og steg for steg hele tiden (ellers når forklaringen er åpen, og i en prøveseilas)
   shoalWarn: true,      // varsle når kursen går mot land eller for grunt vann
   wake: false,          // hold skjermen på hele tiden (ellers bare under navigasjon)
   obsWind: { on: false, dir: '', ms: '', at: 0 }, // egen observert vind (gjelder i tre timer fra «at»)

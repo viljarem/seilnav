@@ -65,7 +65,7 @@ export const fmtKn = k => (k == null || isNaN(k)) ? '–' : (Math.abs(k) < 0.05 
 export function fmtNm(nm) {
   if (nm == null || isNaN(nm)) return '–';
   if (nm < 0.1) return Math.round(nm * 1852) + ' m';
-  return (nm < 10 ? nm.toFixed(2) : nm.toFixed(1)).replace('.', ',') + ' nm';
+  return (nm < 0.995 ? nm.toFixed(2) : nm.toFixed(1)).replace('.', ',') + ' nm';
 }
 
 /** Grader og desimalminutter, f.eks. 59°49,02′N */

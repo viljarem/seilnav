@@ -106,7 +106,8 @@ export const map = {
   project(ll) { const [lat, lng] = Array.isArray(ll) ? ll : [ll.lat, ll.lng]; return { x: lng * 1000, y: -lat * 2000 }; }, unproject(p) { return { lat: -p[1] / 2000, lng: p[0] / 1000 }; },
   getCenter() { return { ...map._center }; }, getZoom() { return map._zoom; }, setZoom(z) { map._zoom = z; return map; },
   getSize() { return { x: 390, y: 500 }; },
-  getBounds() { const c = map._center; return { getNorth: () => c.lat + 0.03, getSouth: () => c.lat - 0.03, getEast: () => c.lng + 0.05, getWest: () => c.lng - 0.05 }; },
+  getBounds() { const c = map._center; return { getNorth: () => c.lat + 0.03, getSouth: () => c.lat - 0.03, getEast: () => c.lng + 0.05, getWest: () => c.lng - 0.05, contains: ([lat, lng]) => Math.abs(lat - c.lat) <= 0.03 && Math.abs(lng - c.lng) <= 0.05 }; },
+  getBoundsZoom() { return 13; }, latLngToContainerPoint() { return { x: 195, y: 250 }; }, panBy() { return map; },
   attributionControl: { setPrefix() {} }, removeLayer() { return map; }, hasLayer() { return true; }, invalidateSize() {}, panTo() { return map; },
   fitBounds() { return map; }, closePopup() {}, addLayer() { return map; },
 };
@@ -244,7 +245,7 @@ export async function sail(t, from, cog, kn, seconds, each) {
   }
   return p;
 }
-/** Det appen viser: rådet, merknaden, varsellinja, GPS-status og beskjeden nederst. */
+/** Det appen viser: rådet, merknaden, varsellinja, resten av kortet (fart, kurs og ankomst), vinden og beskjedene. */
 export function view() {
   const shown = id => !$(id).hidden;
   const a = shown('assist');
@@ -252,7 +253,7 @@ export function view() {
   return { main: a ? $('as-main').textContent : '', tag: a ? $('as-tag').textContent : '', sub: a ? $('as-sub').textContent : '',
     note: a && !$('as-note').hidden ? $('as-note').textContent : '', coach: a && !$('as-coach').hidden ? strip($('as-coach').innerHTML) : '', why: a ? $('as-why').textContent : '',
     alert: shown('alert') ? strip($('alert').innerHTML) : '', gps: $('gps-text').textContent, toast: shown('toast') ? $('toast').textContent : '',
-    urgent: $('assist').classList.contains('urgent'), instr: strip($('instr-grid').innerHTML) };
+    urgent: $('assist').classList.contains('urgent'), card: `${$('card-main').textContent} · ${$('card-sub').textContent}`, wind: `${$('wb-ms').textContent} ${$('wb-from').textContent}` };
 }
 /** Ligger posisjonen på for grunt vann (under 2,25 m) eller land i dybdedataene? */
 export const shallow = async p => (await ask({ type: 'rays', origin: p, minDepth: 2.25, rays: [{ brg: 0, maxNm: 0.01, fan: 0 }] })).inside;

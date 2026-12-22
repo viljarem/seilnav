@@ -24,8 +24,8 @@ export function tapper(t, rnd) {
     motor() { click('rt-mode', button({ v: 'motor' })); after(20 + rnd() * 100, 'seil igjen', () => click('rt-mode', button({ v: 'sail' }))); },
     raskest() { click('rt-pref', button({ v: t.route.pref === 'comfort' ? 'fast' : 'comfort' })); },
     'ny rute': () => t.rerouteFromHere(),
-    neste() { click('instr', { id: 'nav-next' }); },
-    forrige() { if (t.nav.idx < 2) return false; click('instr', { id: 'nav-prev' }); },
+    neste() { click('navbtns', { id: 'nav-next' }); },
+    forrige() { if (t.nav.idx < 2) return false; click('navbtns', { id: 'nav-prev' }); },
     async flytt() {
       const n = t.route.wps.length, i = t.nav.idx + Math.floor(rnd() * (n - t.nav.idx));
       for (let k = 0; k < 30 && i < n; k++) {
@@ -58,7 +58,7 @@ export function tapper(t, rnd) {
     'uten GPS': () => { const cb = geo.cb; geo.cb = () => {}; after(8 + rnd() * 45, 'GPS igjen', () => { geo.cb = cb; }); },
     'uten nett': () => { wx.met = wx.depth = 'down'; after(60 + rnd() * 300, 'nett igjen', () => { wx.met = wx.depth = 'ok'; }); },
     hvorfor() { click('assist', { closest: s => (s === '#assist-toggle' ? {} : null) }); },
-    ark() { t.openSheet(['sheet-route', 'sheet-wx', 'sheet-map', 'sheet-settings'][Math.floor(rnd() * 4)]); after(5 + rnd() * 20, 'lukk ark', () => t.closeSheets()); },
+    ark() { t.openSheet(['sheet-route', 'sheet-wx', 'sheet-more', 'sheet-settings'][Math.floor(rnd() * 4)]); after(5 + rnd() * 20, 'lukk ark', () => t.closeSheets()); },
   };
   let next = 40 + rnd() * 60;
   const said = (out, name) => { times.push(out.secs); log.push(`${out.secs} ${name}`); };

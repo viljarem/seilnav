@@ -37,7 +37,9 @@ test('formatering', () => {
   assert.equal(fmtDeg(359.6), '000°');
   assert.equal(fmtDeg(7), '007°');
   assert.equal(fmtNm(0.05), '93 m');
-  assert.equal(fmtNm(1.234), '1,23 nm');
+  assert.equal(fmtNm(0.456), '0,46 nm');
+  assert.equal(fmtNm(0.997), '1,0 nm');
+  assert.equal(fmtNm(1.234), '1,2 nm');
   assert.equal(fmtDuration(1.25), '1 t 15 min');
   assert.equal(fmtDuration(0.5), '30 min');
 });

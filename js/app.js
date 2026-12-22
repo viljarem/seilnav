@@ -8,6 +8,7 @@ import { tides, levelNow } from './tide.js';
 import { nowMs, setClock } from './clock.js';
 import { analyze, headline, explain, simulateRoute, tripWeather, swapBoards, tackDue, boardHours, defaultHalfWidth, turnFor, clearTack, turnWord, hardGybe, MAX_TWA, RUN_LEG_NM, NOW_LAND_S } from './sailing.js';
 import { boardPlan, beatPlan, exitNeed, layNeed, EXIT_NM, EXIT_AT, OVER, lastRay, BOARD_PAD, boardPad, boardRay, END_NM, beyond, beyondRays, freeNm, isOpen } from './beat.js';
+import { sailPlan, turnsText, courseRuns, placeLabels, labelOrder } from './plan.js';
 import { coach, figure, reefAdvice, rightOfWay } from './coach.js';
 import { guessWind, heldCourse, confirms, CLOSE_COG, SHIFT_ON, SHIFT_OFF } from './windguess.js';
 import { weatherFor, bestRoute, checkRoute, rayCast, nearWater, coarseSnap, covered, COVERAGE, depthStore, watchDepthStore } from './routing.js';
@@ -32,7 +33,7 @@ function applyTheme() {
   const t = settings.theme === 'auto' ? (darkMq.matches ? 'dark' : 'light') : settings.theme;
   document.documentElement.dataset.theme = t;
   document.querySelector('meta[name=theme-color]').content = t === 'night' ? '#000000' : t === 'dark' ? '#0e2236' : '#0b3d6b';
-  if (map) { drawRoute(); trackLine?.setStyle({ color: getTrackColour() }); cogLine?.setStyle({ color: getAccent() }); }
+  if (map) { drawRoute(); drawPlan(); trackLine?.setStyle({ color: getTrackColour() }); cogLine?.setStyle({ color: getAccent() }); }
 }
 darkMq.addEventListener?.('change', applyTheme);
 
@@ -40,10 +41,9 @@ darkMq.addEventListener?.('change', applyTheme);
 let toastTimer;
 function toast(msg, ms = 3000) {
   const el = $('toast');
-  // Øverst i kartet (under vindlinja, som er borte mens du navigerer), så meldingen ikke dekker båten, seilassistenten
-  // eller knapper nederst
-  const bar = document.querySelector('.wxbar');
-  el.style.top = Math.round($('map').getBoundingClientRect().top + (bar && bar.getClientRects().length ? 74 : 10)) + 'px';
+  // Øverst i kartet (under vinden, og glidebryteren når den vises), så meldingen ikke dekker båten eller kortet nederst
+  const low = [...document.querySelectorAll('.windbadge, .wxbar')].reduce((y, b) => Math.max(y, b.getBoundingClientRect().bottom), $('map').getBoundingClientRect().top);
+  el.style.top = Math.round(low + 10) + 'px';
   el.textContent = msg; el.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
@@ -66,9 +66,25 @@ function makeBase(b) {
   return L.tileLayer(KV_REST(b.layer), { maxNativeZoom: b.maxNative, maxZoom: 19, attribution: KV_ATTR, crossOrigin: true });
 }
 
-const APP_VERSION = '2026-12-22 · trinn 8';
+const APP_VERSION = '2026-12-22 · enkel utgave';
 let map, baseLayer, underLayer, osmSeamarks;
 const baseLayers = {};
+
+/** En knapp i kartet, i et av hjørnene. */
+function mapButton(position, id, cls, html, label, onClick) {
+  const Ctl = L.Control.extend({
+    onAdd() {
+      const b = L.DomUtil.create('button', cls);
+      b.type = 'button'; b.id = id; b.innerHTML = html; b.title = label;
+      b.setAttribute('aria-label', label);
+      L.DomEvent.disableClickPropagation(b);
+      L.DomEvent.on(b, 'click', onClick);
+      return b;
+    },
+  });
+  new Ctl({ position }).addTo(map);
+}
+const WIND_ARROW = 'M12 2 19 13h-4.5v9h-5v-9H5Z';
 
 function initMap() {
   const last = load('view.v1', null);
@@ -77,18 +93,10 @@ function initMap() {
     .setView([start.lat, start.lng], start.zoom || 13);
   map.attributionControl.setPrefix(false);
   L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
-  L.control.zoom({ position: 'topright' }).addTo(map);
-  const Mob = L.Control.extend({
-    onAdd() {
-      const b = L.DomUtil.create('button', 'mobbtn');
-      b.type = 'button'; b.textContent = 'MOB'; b.title = 'Mann over bord: merk posisjonen og styr tilbake';
-      b.setAttribute('aria-label', 'Mann over bord');
-      L.DomEvent.disableClickPropagation(b);
-      L.DomEvent.on(b, 'click', setMob);
-      return b;
-    },
-  });
-  new Mob({ position: 'topright' }).addTo(map);
+  mapButton('bottomright', 'btn-follow', 'follow', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/><circle cx="12" cy="12" r="7.5" fill="none"/></svg>', 'Følg båten i kartet', () => setFollow(!follow));
+  L.control.zoom({ position: 'topright', zoomInTitle: 'Zoom inn', zoomOutTitle: 'Zoom ut' }).addTo(map);
+  mapButton('topright', 'btn-mob', 'mobbtn', 'MOB', 'Mann over bord: merk posisjonen og styr tilbake', setMob);
+  mapButton('topleft', 'btn-wind', 'windbadge none', `<svg id="wb-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="${WIND_ARROW}"/></svg><span><b id="wb-ms"></b><small id="wb-from"></small></span>`, 'Vær', () => (openId === 'sheet-wx' ? closeSheets() : openSheet('sheet-wx')));
 
   for (const b of BASES) baseLayers[b.id] = makeBase(b);
   setBase(load('base.v1', 'sjokart'));
@@ -103,24 +111,35 @@ function initMap() {
     const c = map.getCenter();
     save('view.v1', { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
     if (!drill) refreshSeamarks(); // (i en prøveseilas går det fort: spar tjenesten for merkene)
+    placeCourses();
   });
   map.on('dragstart', () => setFollow(false));
+  // Har du selv flyttet eller zoomet kartet, flytter ikke appen det for å vise ruten
+  const mine = e => { if (!e.target.closest?.('.leaflet-control') || e.target.closest('.leaflet-control-zoom')) { touched = true; fitLater = false; } };
+  ['pointerdown', 'wheel'].forEach(t => $('map').addEventListener(t, mine, { capture: true, passive: true }));
   map.on('zoomstart', () => { zooming = true; });
   map.on('zoomend', () => { zooming = false; });
   map.on('click', onMapClick);
+  map.on('dblclick', () => { clearTimeout(tap.timer); if (Date.now() - tap.t < 700) { tap.t = 0; setPick(tap.was); } }); // (to raske trykk zoomer: da er ikke stedet valgt)
   map.on('contextmenu', onMapLongPress);
-  // Kartflaten endrer størrelse når instrumentfeltet får flere eller færre ruter. Si fra til kartet,
-  // ellers regner det med gammel størrelse og «følg båten» sentrerer skjevt.
-  if (window.ResizeObserver) new ResizeObserver(() => { map.invalidateSize({ pan: false }); placeDock(); }).observe($('map'));
+  if (window.ResizeObserver) {
+    // Endrer kartflaten størrelse, må kartet få vite det, ellers sentreres det skjevt
+    new ResizeObserver(() => { map.invalidateSize({ pan: false }); placeDock(); }).observe($('map'));
+    const seenDock = new ResizeObserver(placeDock);
+    ['alert', 'card'].forEach(id => seenDock.observe($(id)));
+  }
   placeDock();
 }
 
-/** Panelene nederst (varsel, MOB-linje, seilassistent) får vokse opp til rett under MOB-knappen, ikke over den. */
+/** Kortet nederst kan vokse opp til rett under MOB-knappen, ikke over den. Målestokken og «min posisjon» ligger rett over kortet. */
 function placeDock() {
   const b = document.querySelector('.mobbtn');
   if (!b) return;
-  const floor = $('dock').getBoundingClientRect().bottom;
-  document.documentElement.style.setProperty('--dock-top', Math.round(Math.min(b.getBoundingClientRect().bottom + 8, floor - 150)) + 'px');
+  const css = document.documentElement.style, over = b.getBoundingClientRect().bottom, floor = window.innerHeight;
+  css.setProperty('--dock-top', Math.round(Math.min(over + 8, floor - 150)) + 'px');
+  const tops = ['alert', 'card'].map($).filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect().top);
+  // (På bred skjerm ligger kortet til venstre. Er det ikke plass mellom MOB og kortet, blir knappen liggende bak kortet.)
+  css.setProperty('--under', window.innerWidth >= 700 ? '0px' : Math.round(Math.max(0, Math.min(floor - Math.min(floor, ...tops), floor - over - 100))) + 'px');
 }
 
 function setBase(id) {
@@ -163,9 +182,12 @@ function onPosErr(e) {
   setGpsStatus(e.code === 3 ? 'weak' : 'err', msg);
 }
 
+let gpsNow = { cls: '', text: 'Venter på GPS …' }; // (vises i kortet når det er noe å si fra om, se renderCard)
 function setGpsStatus(cls, text) {
+  gpsNow = { cls, text };
   $('gps').className = cls;
   $('gps-text').textContent = text;
+  renderCard();
 }
 
 /** Ny posisjon fra telefonen. I en prøveseilas seiler den simulerte båten: den virkelige posisjonen gjelder da bare MOB. */
@@ -204,31 +226,41 @@ function takeFix(p) {
   setGpsStatus(c.accuracy <= 25 ? 'ok' : 'weak', `GPS ±${Math.round(c.accuracy)} m · ${fmtLat(pos.lat)} ${fmtLng(pos.lng)}`);
   recordTrack(pos, now);
   drawBoat();
+  if (!placed) { placed = true; showBoat(); }
   updateNav();
+}
+let placed = false, touched = false; // har kartet vist hvor båten er? har du flyttet på kartet?
+/** Første posisjon etter at appen er åpnet: er båten utenfor det som synes, flyttes kartet dit. */
+function showBoat() {
+  if (drill || touched || follow || route.wps.length || pick || !covered(boat.pos) || map.getBounds().contains([boat.pos.lat, boat.pos.lng])) return;
+  const z = Math.min(15, Math.max(12, map.getZoom()));
+  map.setView(centreFor(z), z);
 }
 
 // ---------- Følg båten ----------
-// Panelene nederst kan dekke over halve kartet på en telefon. Båten holdes derfor midt i den delen som synes – litt bak
-// midten i kursretningen i rådet, så du ser mest av veien videre, og «Slå her» ikke havner bak panelet.
+// Kortet nederst kan dekke halve kartet på en telefon. Båten holdes derfor midt i den delen som synes – litt bak
+// midten i kursretningen i rådet, så du ser mest av veien videre, og «Slå her» ikke havner bak kortet.
 let zooming = false;  // fingrene (eller en animasjon) zoomer: da flyttes ikke kartet
 let seen = null;      // den synlige delen av kartet som brukes nå: byttes først når den har endret seg merkbart
 let fitNav = 0;       // navigasjonen startet nettopp: velg zoom når det første rådet er klart
 let courseEnd = null; // enden av den heltrukne blå streken: der båten skal slå, eller punktet
-function seenArea() {
+/** De delene av kartet som ikke er dekket: over kortet, og på bred skjerm også ved siden av det. Den største først. */
+function openAreas() {
   const m = $('map').getBoundingClientRect(), whole = { left: m.left, right: m.right, top: m.top, bottom: m.bottom };
   let top = Infinity, right = -Infinity, wide = 0;
-  for (const id of ['alert', 'mobbar', 'assist']) {
+  for (const id of ['alert', 'card']) {
     const el = $(id), r = !el.hidden && el.getBoundingClientRect();
     if (r && r.height > 0) { top = Math.min(top, r.top); right = Math.max(right, r.right); wide = Math.max(wide, r.width); }
   }
-  let f = whole;
-  // Et smalt panel (nettbrett) er bare i veien når det når inn til midten av kartet
+  if (!wide) return { m, whole, open: [whole], blocks: false };
+  const area = b => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
+  const open = [{ ...whole, bottom: Math.max(m.top + 80, top) }, { ...whole, left: right }].filter(area).sort((a, b) => area(b) - area(a));
+  // Et smalt kort (nettbrett) er bare i veien for båten når det når inn til midten av kartet
   const cx = (m.left + m.right) / 2, cy = (m.top + m.bottom) / 2;
-  if (wide && (wide > 0.7 * m.width || (right > cx - 40 && top < cy + 40))) {
-    const above = { ...whole, bottom: Math.max(m.top + 80, top) }, beside = { ...whole, left: right };
-    const area = b => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
-    f = area(above) >= area(beside) ? above : beside;
-  }
+  return { m, whole, open, blocks: wide > 0.7 * m.width || (right > cx - 40 && top < cy + 40) };
+}
+function seenArea() {
+  const { m, whole, open, blocks } = openAreas(), f = blocks ? open[0] : whole;
   if (!seen || ['left', 'right', 'top', 'bottom'].some(k => Math.abs(seen[k] - f[k]) > 24)) seen = f;
   return { m, f: seen, w: seen.right - seen.left, h: seen.bottom - seen.top };
 }
@@ -298,8 +330,8 @@ function drawBoat() {
   boatMarker.getElement()?.classList.toggle('stale', boat.stale);
   const svg = boatMarker.getElement()?.querySelector('svg');
   if (svg) svg.style.transform = `rotate(${boat.cog ?? 0}deg)`;
-  // Kursvektor: hvor båten er om 10 minutter
-  if (boat.cog != null && (boat.sog ?? 0) > 0.3) {
+  // Kursvektor: hvor båten er om 10 minutter. (Underveis viser den blå streken veien, og kortet kursen båten holder.)
+  if (boat.cog != null && (boat.sog ?? 0) > 0.3 && !nav.active) {
     const d = boat.sog * (10 / 60) / 60; // grader breddegrad (1 nm = 1/60°)
     const end = [ll[0] + d * Math.cos(boat.cog * Math.PI / 180), ll[1] + d * Math.sin(boat.cog * Math.PI / 180) / Math.cos(ll[0] * Math.PI / 180)];
     cogLine.setLatLngs([ll, end]);
@@ -348,36 +380,49 @@ const getTrackColour = () => getComputedStyle(document.documentElement).getPrope
 
 function saveRoute() { save('route.current.v1', route); }
 
+const PIN = '<div class="pin"><svg viewBox="0 0 34 44" aria-hidden="true"><path d="M17 2C8.7 2 2 8.7 2 17c0 10.5 15 25 15 25s15-14.5 15-25C32 8.7 25.3 2 17 2Z"/><circle cx="17" cy="17" r="5.5"/></svg></div>';
+const pinAt = p => L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: 600, icon: L.divIcon({ className: '', html: PIN, iconSize: [34, 44], iconAnchor: [17, 42] }) });
+
+/**
+ * Selve ruten, punkt for punkt. Den vises med tall på punktene når du justerer den, og som en svak linje underveis og mens den regnes
+ * ut. Ellers er det planen som tegnes: veien båten skal seile, med kurs på hvert strekk (se drawPlan).
+ */
 function drawRoute() {
   if (!routeLine) {
-    routeLine = L.polyline([], { color: getAccent(), weight: 4, opacity: 0.9, bubblingMouseEvents: false }).addTo(map);
-    routeLine.on('click', onRouteLineClick);
+    routeLine = L.polyline([], { color: getAccent(), weight: 4, bubblingMouseEvents: false }).addTo(map);
+    routeLine.on('click', e => (addMode ? onRouteLineClick(e) : onMapClick(e)));
     wpLayer = L.layerGroup().addTo(map);
     targetLine = L.polyline([], { color: getAccent(), weight: 2, dashArray: '8 6', interactive: false }).addTo(map);
   }
-  routeLine.setStyle({ color: getAccent() });
+  const pts = route.wps.map(w => [w.lat, w.lng]), n = pts.length, waiting = route.pending === 'new';
+  routeLine.setStyle({ color: getAccent(), ...(addMode ? { weight: 4, opacity: 0.9, dashArray: null } : waiting ? { weight: 3, opacity: 0.55, dashArray: '2 9' } : { weight: 2, opacity: 0.45, dashArray: null }) });
   targetLine.setStyle({ color: getAccent() });
-  routeLine.setLatLngs(route.wps.map(w => [w.lat, w.lng]));
+  routeLine.setLatLngs(addMode || waiting || nav.active || (drill && drill.over) ? pts : []);
   wpLayer.clearLayers();
-  route.wps.forEach((w, i) => {
-    const cls = nav.active ? (i === nav.idx ? 'wp target' : i < nav.idx ? 'wp done' : 'wp') : 'wp';
+  if (addMode) route.wps.forEach((w, i) => {
     const m = L.marker([w.lat, w.lng], {
       draggable: !drill, autoPan: true, keyboard: false,
-      icon: L.divIcon({ className: '', html: `<div class="${cls}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
+      icon: L.divIcon({ className: '', html: `<div class="wp">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
     }).addTo(wpLayer);
     m.on('drag', e => {
-      const ll = e.target.getLatLng();
-      route.wps[i] = { ...route.wps[i], lat: ll.lat, lng: ll.lng };
-      routeLine.setLatLngs(route.wps.map(w => [w.lat, w.lng]));
+      const at = e.target.getLatLng();
+      route.wps[i] = { ...route.wps[i], lat: at.lat, lng: at.lng };
+      routeLine.setLatLngs(route.wps.map(x => [x.lat, x.lng]));
     });
     m.on('dragend', () => { editedByHand(); commitRoute(); });
     m.on('click', () => wpPopup(i, m));
   });
+  else if (n > 1) {
+    if (!nav.active && !(boat.pos && !boat.lost && distanceNm(boat.pos, route.wps[0]) < 0.05)) {
+      L.marker(pts[0], { interactive: false, keyboard: false, zIndexOffset: 500, icon: L.divIcon({ className: '', html: '<div class="startdot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(wpLayer);
+    }
+    pinAt(route.wps[n - 1]).addTo(wpLayer);
+  }
   scheduleTacks();
 }
 
-// ---------- Slag på kryss-etapper (valgfri sikksakk i kartet) ----------
-let tackLayer, tackTimer, tackRun = 0;
+// ---------- Slagene på etapper som må krysses ----------
+let tackTimer, tackRun = 0;
 let tackInfo = []; // slagene på hver etappe, … of = ruten de er regnet ut for, miss = så mange værpunkter som manglet da
 const wpsKey = wps => wps.map(w => `${w.lat.toFixed(5)},${w.lng.toFixed(5)}`).join(' ');
 const getTackColour = () => getComputedStyle(document.documentElement).getPropertyValue('--tack').trim() || '#1d4ed8';
@@ -387,15 +432,16 @@ function scheduleTacks() {
 }
 async function updateTacks() {
   if (!map) return;
-  if (!tackLayer) tackLayer = L.layerGroup().addTo(map);
   const run = ++tackRun;
-  const wps = route.wps.map(w => ({ lat: w.lat, lng: w.lng }));
-  if (wps.length < 2) { tackLayer.clearLayers(); tackInfo = []; return; }
+  const wps = route.wps.map(w => ({ lat: w.lat, lng: w.lng })), of = wpsKey(wps), motor = isMotor();
+  // (Mens en ny tur regnes ut, er ruten bare en rett strek til målet: den er ikke noe å seile etter.)
+  if (wps.length < 2 || route.pending === 'new') { tackInfo = []; plan = null; drawPlan(); return; }
   const miss = want(routeSamplePoints(wps), scheduleTacks, true); // tegn på nytt etter hvert som været kommer inn
   const dep = departTime();
   const legs = simulateRoute(wps, dep, sailCfg(), (la, ln, t) => conditions(la, ln, t));
-  // Tegn straks (før dybdesjekken er ferdig), så slagene ikke blir borte mens været strømmer inn
-  drawTacks(legs.map(l => l.tack));
+  // En ny rute tegnes straks, og gjøres ferdig med tall og ringer når slagene er sjekket mot dybdedataene. Er det den samme ruten
+  // som regnes ut på nytt (nytt varsel), står tegningen til den nye er klar.
+  if (!plan || plan.of !== of || plan.motor !== motor) { plan = { of, motor, done: false, segs: sailPlan(wps, legs, legs.map(l => l.tack), motor) }; drawPlan(); }
   const info = [];
   // Kursen og halsen båten kommer til hver etappe med: der fortsetter den på samme baug
   let inn = (boat.sog ?? 0) > 2 && boat.cog != null && distanceNm(boat.pos, wps[0]) < 0.15 ? { cog: boat.cog, side: halse.side } : null;
@@ -433,10 +479,12 @@ async function updateTacks() {
     info.push({ ...p, tight });
   }
   if (run !== tackRun) return;
-  tackInfo = Object.assign(info, { of: wpsKey(wps), miss });
-  drawTacks(info);
+  tackInfo = Object.assign(info, { of, miss });
+  plan = { of, motor, done: true, segs: sailPlan(wps, legs, info, motor) };
+  drawPlan();
   if (unread) { clearTimeout(tackTimer); tackTimer = setTimeout(updateTacks, 30000); } // … og sjekkes mot dem når de svarer
-  if (openId === 'sheet-route') renderRoute();
+  refreshTrip();
+  if (fitLater && !miss) { fitLater = false; if (!nav.active) fitRoute(true); } // slagene går gjerne et stykke ut til siden for ruten
 }
 /**
  * Slagene på etappen a → b, regnet ut som rådene underveis (beatPlan): sikksakken før avreise er da den båten blir bedt om å
@@ -465,16 +513,78 @@ const arriving = p => {
   const n = p.path.length, cog = bearing(p.path[n - 2], p.path[n - 1]), { stb, port } = p.an;
   return { cog, side: Math.abs(angleDiff(cog, stb.cog)) <= Math.abs(angleDiff(cog, port.cog)) ? 'stb' : 'port' };
 };
-/** Mens du navigerer, gjelder den blå streken fra båten (drawCourse) fram til neste punkt: sikksakken tegnes for etappene etter det. */
-const plannedFrom = () => (nav.active && (mob || (assist && assist.mode !== 'nowind')) ? nav.idx : 0);
+/** Mens du navigerer, gjelder streken fra båten (drawCourse) fram til neste punkt: planen tegnes for etappene etter det. */
+const plannedFrom = () => (nav.active ? nav.idx : 0);
 let tackFrom = 0;
-function drawTacks(info) {
+
+// ---------- Planen i kartet ----------
+// Én strek viser hele veien båten skal seile, med kursen på hvert strekk, og en ring der den skal slå eller jibbe. Prikkete strek
+// er strekk som må gås for motor. Underveis er strekket som seiles nå heltrukket (se drawCourse), og resten stiplet.
+let plan = null; // { of: ruten den gjelder, motor, segs: strekkene (se plan.js), done: slagene er sjekket mot dybdedataene }
+let planLayer, numLayer, placing = 0;
+// Det som skal ha plass i kartet: strekkene med kurstall (now: herfra til neste punkt, se drawCourse. later: etter det), og ringene
+let nums = { now: [], marks: [], later: [], laterMarks: [] };
+const LL = p => (Array.isArray(p) ? p : [p.lat, p.lng]);
+const getCasing = () => getComputedStyle(document.documentElement).getPropertyValue('--casing').trim() || '#ffffff';
+const TURN_WORD = { 'slå': 'Slå her', 'jibbe': 'Jibb her' };
+/** Ringen der båten skal slå eller jibbe. Med label står det også hva som skal gjøres der (se putCourses). cog: kursen båten kommer med. */
+function ringAt(p, layer, marks, label = '', cog = 0) {
+  L.marker(LL(p), { interactive: false, keyboard: false, zIndexOffset: 500, icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="turnmark"></div>' }) }).addTo(layer);
+  marks.push({ at: p, label, right: Math.sin(cog * Math.PI / 180) >= 0 });
+}
+function drawPlan() {
   tackFrom = plannedFrom();
-  if (!tackLayer) return;
-  tackLayer.clearLayers();
-  if (!settings.showTacks || (drill && drill.over)) return; // (etter en prøveseilas vises bare ruten og det du seilte)
-  const colour = getTackColour();
-  for (const p of info.slice(tackFrom)) if (p && p.tight !== 'all') L.polyline(p.path.map(w => [w.lat, w.lng]), { color: colour, weight: 3, dashArray: '6 7', opacity: 0.9, interactive: false }).addTo(tackLayer);
+  if (!map) return;
+  if (!planLayer) planLayer = L.layerGroup().addTo(map);
+  planLayer.clearLayers(); nums.later = []; nums.laterMarks = [];
+  if (plan && !addMode && !(drill && drill.over)) { // (etter en prøveseilas vises bare ruten og det du seilte)
+    const segs = plan.segs.filter(x => x.leg >= tackFrom), runs = [];
+    for (const x of segs) {
+      const style = plan.motor || x.kind === 'sail' ? (nav.active ? 'later' : 'way') : x.kind, r = runs[runs.length - 1];
+      if (r && r.style === style) r.pts.push(LL(x.b)); else runs.push({ style, pts: [LL(x.a), LL(x.b)] });
+    }
+    // Lys kant rundt streken, så den skiller seg fra dybdekurver og kabler i sjøkartet
+    for (const r of runs) L.polyline(r.pts, { color: getCasing(), weight: r.style === 'later' ? 7 : 9, opacity: r.style === 'way' ? 0.85 : 0.6, interactive: false, className: 'casing' }).addTo(planLayer);
+    const look = { way: { weight: 5 }, later: { weight: 3.5, dashArray: '7 8' }, motor: { weight: 5, dashArray: '0.1 10' }, blind: { weight: 3.5, dashArray: '7 8' } };
+    for (const r of runs) L.polyline(r.pts, { color: getTackColour(), opacity: 0.95, interactive: false, ...look[r.style] }).addTo(planLayer);
+    if (plan.done) {
+      let first = !nav.active; // før avreise står det ved den første ringen hva de betyr (underveis: ved neste sving, se drawCourse)
+      segs.forEach((x, i) => { if (x.turn) { ringAt(x.a, planLayer, nums.laterMarks, first ? TURN_WORD[x.turn] : '', i ? segs[i - 1].cog : 0); first = false; } });
+      nums.later = courseRuns(segs).filter(x => x.kind !== 'blind').map(x => ({ ...x, text: `${x.kind === 'motor' && !plan.motor ? 'Motor ' : ''}${fmtDeg(x.cog)}` }));
+    }
+  }
+  placeCourses();
+}
+/** Setter kursen på hvert strekk, og «Slå her» ved den neste ringen. Regnes ut på nytt når kartet flyttes. */
+function placeCourses() {
+  if (placing) return;
+  if (!window.requestAnimationFrame) { putCourses(); return; }
+  placing = requestAnimationFrame(() => { placing = 0; putCourses(); }); // (høyst én gang per bilde på skjermen)
+}
+function putCourses() {
+  if (!map) return;
+  if (!numLayer) numLayer = L.layerGroup().addTo(map);
+  numLayer.clearLayers();
+  if (addMode) return;
+  const all = [...nums.now, ...nums.later];
+  if (!all.length) return;
+  const z = map.getZoom(), c = map.project(map.getCenter(), z), size = map.getSize(), ox = c.x - size.x / 2, oy = c.y - size.y / 2;
+  const px = p => { const q = map.project(LL(p), z); return { x: q.x - ox, y: q.y - oy }; };
+  const { m, f } = seenArea(), view = { left: f.left - m.left + 4, right: f.right - m.left - 4, top: f.top - m.top + 4, bottom: f.bottom - m.top - 4 };
+  const around = (p, l, t, r = l, b = t) => { const q = px(p); return { left: q.x - l, right: q.x + r, top: q.y - t, bottom: q.y + b }; };
+  // Opptatt: knappene i kartet, båten, målet, og ringene der båten skal svinge
+  const taken = [...document.querySelectorAll('.windbadge, .wxbar, .leaflet-control-zoom, .mobbtn, .follow')].map(e => e.getBoundingClientRect()).filter(r => r.width)
+    .map(r => ({ left: r.left - m.left, right: r.right - m.left, top: r.top - m.top, bottom: r.bottom - m.top }));
+  if (boat.pos) taken.push(around(boat.pos, 20, 20));
+  if (hasTrip()) taken.push(around(route.wps[route.wps.length - 1], 17, 42, 17, 4));
+  const rings = [...nums.marks, ...nums.laterMarks];
+  rings.forEach(k => taken.push(around(k.at, 12, 12)));
+  const items = [...rings.filter(k => k.label).map(k => ({ text: k.label, look: 'word', at: px(k.at), right: k.right, w: 14 + 7.6 * k.label.length, h: 26 })),
+    ...labelOrder(all.map((x, i) => ({ ...x, look: nav.active && i > 0 ? 'later' : '', p: px(x.a), q: px(x.b), w: x.text.length > 4 ? 100 : 52, h: 27 })))];
+  placeLabels(items, view, taken).forEach((at, i) => {
+    if (at) L.marker(LL(map.unproject([at.x + ox, at.y + oy], z)), { interactive: false, keyboard: false, zIndexOffset: 550,
+      icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="crs ${items[i].look}">${items[i].text}</div>` }) }).addTo(numLayer);
+  });
 }
 const tackText = p => !p || !p.count ? '' : p.tight === 'all' ? (p.maneuver === 'jibbe' ? ' (for trangt: rett fram)' : ' (trangt)')
   : (p.maneuver === 'slå' ? `, ca. ${p.count} slag` : `, ca. ${p.count} jibb${p.count === 1 ? '' : 'er'}`) +
@@ -523,21 +633,21 @@ function addWaypoint(latlng) {
   updateAddChip();
 }
 
-/** Legg-til-modus: arket lukkes så hele kartet er ledig, og en liten linje viser status. */
+/** Tegne en rute selv, eller flytte punktene: hele kartet er ledig, og en liten linje nederst viser hvor mange punkter som er satt. */
 function setAddMode(on) {
+  if (on) { setPick(null); closeSheets(); }
   addMode = on;
-  if (on) closeSheets();
-  renderRoute();
-  updateAddChip();
+  if (!on && route.wps.length === 1) { route = { ...blankRoute(), mode: route.mode }; commitRoute(); } // (ett punkt er ingen rute)
+  drawRoute(); drawPlan(); renderRoute(); updateAddChip();
+  if (!on && route.wps.length > 1 && !nav.active) fitRoute();
 }
 function updateAddChip() {
   $('addchip').hidden = !addMode;
   $('addchip-text').textContent = route.wps.length ? `${route.wps.length} punkt${route.wps.length > 1 ? 'er' : ''} · trykk for flere` : 'Trykk i kartet for å legge til punkter';
-  $('btn-route').classList.toggle('on', addMode);
 }
 
 function onRouteLineClick(e) {
-  if (!addMode || route.wps.length < 2) return;
+  if (route.wps.length < 2) return;
   // Finn etappen som ligger nærmest der det ble trykket, og sett inn et punkt der.
   const p = { lat: e.latlng.lat, lng: e.latlng.lng };
   let best = 1, bestD = Infinity;
@@ -553,25 +663,35 @@ function onRouteLineClick(e) {
   commitRoute();
 }
 
+// ---------- Stedet du vil til ----------
+let pick = null, pickPin = null;           // { lat, lng, name }: trykket på i kartet, til du har valgt seil eller motor
+const tap = { timer: 0, t: 0, was: null }; // siste trykk som valgte et sted, og stedet som var valgt før det
 function onMapClick(e) {
-  if (addMode) addWaypoint(e.latlng);
+  if (addMode) { addWaypoint(e.latlng); return; }
+  if (openId) { closeSheets(); return; }     // et trykk ved siden av arket lukker det
+  if (nav.active || drill || mob) return;    // underveis må du holde fingeren på kartet, så et uhell ikke bytter ut ruten
+  clearTimeout(tap.timer);
+  tap.timer = setTimeout(() => { tap.was = pick; tap.t = Date.now(); setPick(e.latlng); }, 250); // (venter litt: to raske trykk zoomer)
 }
-
 function onMapLongPress(e) {
-  if (inDrill()) return;
-  const p = { lat: e.latlng.lat, lng: e.latlng.lng };
-  const fromBoat = boat.pos ? `<div>Fra båten: ${fmtDeg(bearing(boat.pos, p))} · ${fmtNm(distanceNm(boat.pos, p))}</div>` : '';
-  const div = document.createElement('div');
-  div.innerHTML = `<b>${fmtLat(p.lat)} ${fmtLng(p.lng)}</b>${fromBoat}
-    <div class="popup-actions"><button data-a="go" class="primary">${isMotor() ? 'Kjør hit' : 'Seil hit'}</button><button data-a="wp">Legg til punkt</button></div>`;
-  div.addEventListener('click', ev => {
-    const a = ev.target.dataset.a;
-    if (!a) return;
-    map.closePopup();
-    if (a === 'wp') addWaypoint(p);
-    if (a === 'go') planTrip(p);
-  });
-  L.popup().setLatLng(e.latlng).setContent(div).openOn(map);
+  if (addMode || mob || inDrill()) return;
+  clearTimeout(tap.timer);
+  setPick(e.latlng);
+}
+function setPick(p) {
+  pick = p ? { lat: p.lat, lng: p.lng, name: p.name || '' } : null;
+  if (pickPin) { pickPin.remove(); pickPin = null; }
+  if (pick) {
+    closeSheets();
+    pickPin = pinAt(pick).addTo(map);
+    if (!nav.active) setFollow(false);
+  }
+  renderCard();
+  if (!pick) return;
+  // Havnet merket bak kortet eller knappene, flyttes kartet så det synes
+  const { m, f } = seenArea(), q = map.latLngToContainerPoint([pick.lat, pick.lng]);
+  const x = Math.max(f.left - m.left + 30, Math.min(f.right - m.left - 30, q.x)), y = Math.max(f.top - m.top + 60, Math.min(f.bottom - m.top - 24, q.y));
+  if (Math.abs(x - q.x) + Math.abs(y - q.y) > 1) map.panBy([q.x - x, q.y - y]);
 }
 
 /** Beregner etapper og tider for planen (ved planlagt fart fra avreisetid). */
@@ -620,7 +740,7 @@ function clearObsWind() {
 function weatherChanged() {
   latch = null; asked.side = null; // («Slå nå» gjaldt den gamle vinden)
   simCache.t = 0; ahead.t = 0; updateNav(); scheduleTacks();
-  if (openId === 'sheet-route') renderRoute();
+  refreshTrip();
   if (drillWind()) scheduleWx(); // (pilene i kartet viser vinden i øvelsen, ellers varselet)
 }
 
@@ -688,106 +808,148 @@ function toLocalInput(d) {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
 }
 
+// ---------- Turen: kortet nederst, og «Om turen» under «Mer» ----------
+const hasTrip = () => route.wps.length > 1;
+/** Er ruten i kartet tegnet for hånd, og ikke lagret? */
+const unsaved = () => hasTrip() && !route.auto && !load('routes.v1', []).some(r => wpsKey(r.wps) === wpsKey(route.wps));
+/** Tallene for turen: etapper, tid og vær. Vær som mangler, hentes, og så vises turen på nytt. */
+function tripData() {
+  const legs = planTimes(), dist = legs[legs.length - 1].cum, speed = isMotor() ? settings.motorSpeed : (+route.speed || settings.sailSpeed);
+  const missing = want(routeSamplePoints(route.wps), refreshTrip);
+  // Med vær: simuler hver etappe med vind og strøm fra avreisetid
+  const all = simulateRoute(route.wps, departTime(), sailCfg(), (la, ln, t) => conditions(la, ln, t)), wx = all.some(l => l.weather) ? all : null;
+  return { legs, dist, speed, wx, missing, hours: wx ? wx.reduce((a, l) => a + l.hours, 0) : dist / speed, eta: wx ? wx[wx.length - 1].eta : legs[legs.length - 1].eta,
+    // Slagene vises når de er regnet ut for denne ruten og alt været som er kommet: det grove anslaget før det kan være langt unna
+    known: !!wx && !!plan && plan.done && plan.motor === isMotor() && tackInfo.of === wpsKey(route.wps) && tackInfo.miss === missing };
+}
+function refreshTrip() { if (!nav.active || openId === 'sheet-route') renderRoute(); }
 function renderRoute() {
-  const has = route.wps.length >= 2;
-  $('rt-empty').hidden = has || addMode;
-  $('rt-main').hidden = !has && !addMode;
-  $('rt-title').textContent = route.name || (has ? 'Tur' : 'Ny tur');
+  setSeg('rt-mode', route.mode); setSeg('mr-mode', route.mode);
+  const open = openId === 'sheet-route', d = hasTrip() && (open || !nav.active) ? tripData() : null;
+  const notes = d && !trip.busy ? tripNotes(d.wx, d.eta.getTime()) : { info: [], warns: [], short: [] };
+  if (d && !nav.active) renderTrip(d, notes);
+  if (d && open) renderTripSheet(d, notes);
+  renderCard();
+}
+/** Turen i kortet: hvor lang tid den tar, når du er framme, og det du må vite før du drar. */
+function renderTrip(d, notes) {
+  let h = '<p class="c-time wait"><b>Finner trygg rute …</b></p>';
+  if (!trip.busy) {
+    const tw = d.wx && tripWeather(d.wx), lo = tw && tw.wmax ? Math.round(tw.wmin.v) : 0, hi = tw && tw.wmax ? Math.round(tw.wmax.v) : 0;
+    const wind = tw && tw.wmax ? `vind ${lo === hi ? hi : `${lo}–${hi}`} m/s` : d.missing ? 'henter vind …' : `uten vindvarsel, regnet med ${fmtKn(d.speed)} kn`;
+    const hot = !d.missing && !(tw && tw.wmax && tw.wmax.v <= settings.comfortWind), later = route.departure && departTime() > nowMs() + 60e3;
+    h = `<p class="c-time"><b>${fmtDuration(d.hours)}</b><span>framme ${fmtTime(d.eta)}</span></p>`
+      + `<p class="c-line">${[later ? `Avreise ${fmtTime(new Date(departTime()))}` : '', fmtNm(d.dist), d.known ? turnsText(plan.segs) : ''].filter(Boolean).map(t => `${esc(t)} · `).join('')}<span${hot ? ' class="hot"' : ''}>${wind}</span></p>`
+      + (route.auto && route.fromName !== 'din posisjon' && route.fromName ? `<p class="c-line">Fra ${esc(route.fromName.split(',')[0])}</p>` : '')
+      + (notes.short.length ? `<p class="c-obs">OBS: ${esc(notes.short.slice(0, 3).join(', '))}</p>` : '');
+  }
+  setHtml($('rt-summary'), h);
+  const bad = legChecks.filter(c => c && c.state !== 'ok').length, land = legChecks.some(c => c && c.state === 'land');
+  setHtml($('rt-depth'), trip.busy ? '' : bad // (mens den trygge ruten beregnes, er ruten bare en rett strek)
+    ? `<div class="c-bad"><b>Ruten går over ${land ? 'land eller ' : ''}vann grunnere enn ${fmtM(minDepth())}.</b> De røde ringene i kartet viser hvor.${route.auto ? '' : '<button type="button" id="br-run">Finn trygg rute</button>'}</div>`
+    : legChecks.length === route.wps.length - 1 && legChecks.some(c => c.outside) ? '<p class="c-obs">Deler av ruten er ikke sjekket mot land og grunner.</p>' : '');
+}
+/** Arket «Om turen»: avreise, været underveis, etappene og lagring. */
+function renderTripSheet({ legs, wx, missing, known }, notes) {
+  const to = route.wps[route.wps.length - 1];
+  $('rt-title').textContent = route.name || 'Om turen';
   $('rt-name').value = route.name || '';
-  $('rt-speed').value = route.speed ?? settings.sailSpeed;
   $('rt-dep').value = route.departure || '';
-  $('rt-add').setAttribute('aria-pressed', String(addMode));
-  $('rt-add').textContent = addMode ? 'Ferdig med punkter' : 'Rediger punkter';
-  $('btn-route').classList.toggle('on', addMode);
-  setSeg('rt-mode', route.mode);
   setSeg('rt-pref', route.pref);
-
-  // Fra → til
-  const from = route.wps[0], to = route.wps[route.wps.length - 1];
-  $('rt-fromto').innerHTML = has
-    ? `<span>Fra <b>${esc(route.fromName || `punkt 1`)}</b></span> <span>til <b>${esc(route.toName || `${fmtLat(to.lat)} ${fmtLng(to.lng)}`)}</b></span>`
-    : '';
-  const land = has && route.auto && ['home', 'here', 'far', 'outside'].includes(route.ashore) ? route.ashore : null;
-  $('rt-land').hidden = !land;
+  setHtml($('rt-fromto'), `<span>Fra <b>${esc(route.fromName || 'punkt 1')}</b></span> <span>til <b>${esc(route.toName || `${fmtLat(to.lat)} ${fmtLng(to.lng)}`)}</b></span>`);
+  const land = route.auto && ['home', 'here', 'far', 'outside'].includes(route.ashore) ? route.ashore : null;
+  setHidden($('rt-land'), !land);
   if (land) {
     const where = land === 'outside' || (land === 'here' && !covered(route.from)) ? 'Telefonen er utenfor området med dybdedata' : 'Telefonen er på land';
-    $('rt-land-text').textContent = where + (land === 'here' ? '.' : ', så turen starter fra hjemmehavna.');
-    $('rt-land-btn').hidden = land === 'far';
-    $('rt-land-btn').textContent = land === 'here' ? 'Start fra hjemmehavna' : 'Start der telefonen er';
+    setText($('rt-land-text'), where + (land === 'here' ? '.' : ', så turen starter fra hjemmehavna.'));
+    setHidden($('rt-land-btn'), land === 'far');
+    setText($('rt-land-btn'), land === 'here' ? 'Start fra hjemmehavna' : 'Start der telefonen er');
   }
-
-  // Rutevalg (raskest/komfort) bare for beregnede seilturer
-  const alts = trip.alts;
-  const showPref = route.auto && !isMotor() && alts && alts.comfort;
-  $('rt-pref').hidden = !showPref;
-  if (showPref) {
+  // Raskest eller komfort: bare for beregnede seilturer
+  const alts = trip.alts, both = route.auto && !isMotor() && alts && alts.comfort;
+  setHidden($('rt-prefrow'), !both);
+  if (both) {
     const same = Math.abs(alts.comfort.hoursSim - alts.fast.hoursSim) < 0.1 && Math.abs(alts.comfort.dist - alts.fast.dist) < 0.5;
     const other = route.pref === 'comfort' ? alts.fast : alts.comfort;
-    prefNote = same ? 'Komfortruten er den samme her – ingen sterk vind, store bølger eller lange kryss å unngå.'
-      : `${route.pref === 'comfort' ? 'Raskeste' : 'Komfortruten'} tar ${fmtDuration(other.hoursSim)}.${route.pref === 'comfort' ? '' : ` Komfort unngår vind over ${fmtKn(settings.comfortWind)} m/s og bølger over ${fmtKn(settings.comfortWave)} m.`}`;
-  } else prefNote = '';
-  $('br-run').hidden = route.auto || !has || trip.busy;
-
-  const legs = planTimes();
-  const total = legs.length ? legs[legs.length - 1].cum : 0;
-  const speed = isMotor() ? settings.motorSpeed : (+route.speed || settings.sailSpeed);
-
-  // Med vær: simuler hver etappe med vind og strøm fra avreisetid
-  let wx = null, missing = 0;
-  if (has) {
-    const dep = departTime();
-    missing = want(routeSamplePoints(route.wps), () => { if (openId === 'sheet-route') renderRoute(); });
-    wx = simulateRoute(route.wps, dep, sailCfg(), (la, ln, t) => conditions(la, ln, t));
-    wx.loading = missing > 0;
-    wx.anyWeather = wx.some(l => l.weather);
+    setText($('rt-prefnote'), same ? 'Komfortruten er den samme her – ingen sterk vind, store bølger eller lange kryss å unngå.'
+      : `${route.pref === 'comfort' ? 'Raskeste' : 'Komfortruten'} tar ${fmtDuration(other.hoursSim)}.${route.pref === 'comfort' ? '' : ` Komfort unngår vind over ${fmtKn(settings.comfortWind)} m/s og bølger over ${fmtKn(settings.comfortWave)} m.`}`);
   }
-  const useWx = wx && wx.anyWeather;
-  const wxHours = useWx ? wx.reduce((a, l) => a + l.hours, 0) : 0;
-  // Antall slag vises når de er regnet ut for denne ruten og alt været som er kommet: det grove anslaget før det kan være langt unna
-  const known = useWx && tackInfo.of === wpsKey(route.wps) && tackInfo.miss === missing;
-  const tacks = known ? wx.reduce((n, l, k) => { const p = tackInfo[k] || l.tack; return n + (p && p.maneuver === 'slå' && p.tight !== 'all' ? p.count : 0); }, 0) : 0;
-
-  $('rt-summary').innerHTML = !has ? '' : trip.busy ? '<p class="hint" style="grid-column:1/-1">Finner trygg rute …</p>'
-    : `<div><b>${fmtNm(total)}</b><span>Distanse</span></div>
-       <div><b>${fmtDuration(useWx ? wxHours : total / speed)}</b><span>${useWx ? 'Tid' : `Tid ved ${fmtKn(speed)} kn`}</span></div>
-       <div><b>${fmtTime(useWx ? wx[wx.length - 1].eta : legs[legs.length - 1].eta)}</b><span>Ankomst</span></div>
-       ${wx?.loading ? '<p class="hint" style="grid-column:1/-1">Henter vind og strøm langs ruten …</p>' : ''}
-       ${prefNote ? `<p class="hint" style="grid-column:1/-1;margin:0">${esc(prefNote)}</p>` : ''}
-       ${useWx ? `<p class="hint" style="grid-column:1/-1;margin:0">${isMotor() ? 'Motor med strøm fra varselet' : `${esc(mixText(wx))}${tacks ? ` · ca. ${tacks} slag` : ''} · med vind og strøm`}</p>` : ''}`;
-
-  $('rt-legs').innerHTML = legs.length ? `<thead><tr><th>Etappe</th><th>Kurs</th><th>Distanse</th>${useWx ? '<th>Vind</th><th>Seiling</th>' : ''}<th>Tid</th><th>Ankomst</th></tr></thead><tbody>` +
+  // Vær og lys på turen
+  setHtml($('rt-cond'), trip.busy ? '<p class="hint">Finner trygg rute …</p>' : (notes.warns.length ? `<div class="trip-warn">${notes.warns.map(t => `<div>${esc(t)}</div>`).join('')}</div>` : '') +
+    [...notes.info.length ? [notes.info.join(' · ')] : [], ...(route.auto ? trip.notes : [])].map(t => `<p class="hint">${esc(t)}</p>`).join('') + (missing ? '<p class="hint">Henter vind og strøm langs ruten …</p>' : ''));
+  renderBestDep();
+  setHtml($('rt-legs'), `<thead><tr><th>Etappe</th><th>Kurs</th><th>Distanse</th>${wx ? '<th>Vind</th><th>Seiling</th>' : ''}<th>Tid</th><th>Ankomst</th></tr></thead><tbody>` +
     legs.map((l, k) => {
-      const w = useWx ? wx[k] : null;
-      const chk = legChecks[k];
+      const w = wx && wx[k], chk = legChecks[k];
       const warn = chk && chk.state !== 'ok' ? ` <span class="warn-tag">${chk.state === 'land' ? 'over land' : 'grunt'}</span>` : '';
       return `<tr class="${nav.active && nav.idx === l.to ? 'current' : ''}"><td>${l.from + 1} → ${l.to + 1}${warn}</td><td>${fmtDeg(l.crs)}</td><td>${fmtNm(l.dist)}</td>` +
-        (useWx ? `<td>${w.wind ? `${Math.round(w.wind.ms)} m/s ${compass(w.wind.dir)}` : '–'}</td><td>${esc(w.label + (w.tack && known ? tackText(tackInfo[k] || w.tack) : ''))}</td><td>${fmtDuration(w.hours)}</td><td>${fmtTime(w.eta)}</td>`
+        (w ? `<td>${w.wind ? `${Math.round(w.wind.ms)} m/s ${compass(w.wind.dir)}` : '–'}</td><td>${esc(w.label + (w.tack && known ? tackText(tackInfo[k] || w.tack) : ''))}</td><td>${fmtDuration(w.hours)}</td><td>${fmtTime(w.eta)}</td>`
           : `<td>${fmtDuration(l.hours)}</td><td>${fmtTime(l.eta)}</td>`) + '</tr>';
-    }).join('') +
-    '</tbody>' : '';
-  const beats = useWx && wx.some(l => l.tack && l.tack.maneuver !== 'jibbe'), gybes = useWx && wx.some(l => l.tack && l.tack.maneuver === 'jibbe');
-  $('rt-tackhint').innerHTML = !beats && !gybes ? ''
-    : settings.showTacks ? `<p class="hint">Blå stiplet sikksakk i kartet viser omtrent hvordan du ${beats ? `krysser${gybes ? ', og hvordan du ' : ''}` : ''}${gybes ? 'seiler på skrå når vinden kommer rett bakfra' : ''}. Tiden er den samme med færre, lengre slag.${beats ? ' «Trangt» betyr at det er for smalt til å krysse med sikker avstand til land – seil etter sjøkartet, eller bruk motor der.' : ''}</p>`
-      : `<p class="hint">Noen etapper ${beats ? 'må krysses' : 'seiles på skrå, fordi vinden kommer rett bakfra'}. Slå på «Vis slag» under Kart for å se slagene som sikksakk.</p>`;
+    }).join('') + '</tbody>');
+  const beats = known && tackInfo.some(p => p && p.maneuver === 'slå'), tight = known && tackInfo.some(p => p && p.tight === 'all' && p.maneuver !== 'jibbe');
+  setHtml($('rt-tackhint'), beats ? `<p class="hint">Under kryss tar turen like lang tid med færre, lengre slag.${tight ? ' «Trangt»: der er det for smalt til å krysse med sikker avstand til land. Bruk motor.' : ''}</p>` : '');
+  setHidden($('navbtns'), !nav.active);
+  setHidden($('rt-drill'), nav.active || isMotor() || trip.busy || underWay());
+}
 
-  const bad = legChecks.filter(c => c && c.state !== 'ok').length;
-  $('rt-depth').innerHTML = !has || trip.busy ? '' : bad // (mens den trygge ruten beregnes, er ruten bare en rett strek)
-    ? `<div class="depth-warn"><b>${bad} etappe${bad > 1 ? 'r' : ''} krysser ${legChecks.some(c => c && c.state === 'land') ? 'land eller ' : ''}vann grunnere enn ${fmtM(minDepth())}.</b> Røde ringer i kartet viser hvor.${route.auto ? '' : ' Trykk «Finn trygg rute», eller flytt punktene.'}</div>`
-    : (legChecks.length === route.wps.length - 1 && legChecks.some(c => c.outside) ? `<p class="hint">Deler av ruten ligger utenfor området med dybdedata (${COVERAGE.name}) og er ikke dybdesjekket.</p>` : '');
-
-  // Vær og lys på turen
-  const notes = has && !trip.busy ? tripNotes(useWx ? wx : null, useWx ? wx[wx.length - 1].eta.getTime() : legs[legs.length - 1].eta.getTime()) : { info: [], warns: [] };
-  $('rt-cond').innerHTML = (notes.warns.length ? `<div class="trip-warn">${notes.warns.map(t => `<div>${esc(t)}</div>`).join('')}</div>` : '') +
-    (notes.info.length ? `<p class="hint">${esc(notes.info.join(' · '))}</p>` : '');
-  renderBestDep();
-
-  $('rt-reroute').hidden = !(has && boat.pos && !boat.lost && (nav.active || distanceNm(boat.pos, route.wps[0]) > 0.1));
-  $('rt-best').hidden = !has;
-  $('rt-offline').hidden = !has;
-  $('rt-nav').textContent = nav.active ? 'Stopp navigasjon' : 'Start navigasjon';
-  $('rt-nav').disabled = !has && !nav.active;
-  setHidden($('rt-drill'), !has || nav.active || isMotor() || trip.busy || underWay());
-  renderSaved();
+// ---------- Kortet nederst ----------
+// Det viser bare det som gjelder nå: trykk på kartet, seil eller motor, turen, og så kursen du skal styre.
+let navNow = null; // tallene fra siste updateNav: tid og avstand til målet
+const cardState = () => (mob ? 'mob' : addMode ? 'edit' : drill ? 'drill' : nav.active ? 'nav' : pick ? 'pick' : !hasTrip() ? 'idle' : route.done ? 'done' : 'trip');
+function renderCard() {
+  const st = cardState(), card = $('card');
+  setHidden(card, st === 'edit');
+  for (const c of ['mob', 'nav']) card.classList.toggle(c, st === c);
+  const picking = !!pick && (st === 'pick' || st === 'nav');
+  setHidden($('card-pick'), !picking);
+  if (picking) {
+    const here = boat.pos && !boat.lost, nm = distanceNm(here ? boat.pos : settings.home, pick), far = `${fmtNm(nm)} ${here ? 'herfra' : `fra ${settings.home.name.split(',')[0]}`}`;
+    setText($('pick-name'), pick.name || far);
+    setText($('pick-sub'), hasTrip() && !nav.active && unsaved() ? 'Erstatter ruten du har tegnet.' : pick.name ? far : 'Seil eller motor dit?');
+  }
+  setHidden($('card-trip'), st !== 'trip');
+  setHidden($('card-foot'), !['idle', 'trip', 'nav', 'done'].includes(st));
+  setHidden($('rt-nav'), st !== 'trip'); setHidden($('nav-stop'), st !== 'nav'); setHidden($('card-done'), st !== 'done');
+  const wait = trip.busy && route.pending === 'new'; // ruten er bare en rett strek til den er regnet ut
+  if ($('rt-nav').disabled !== wait) $('rt-nav').disabled = wait;
+  let main = '', sub = '', bad = false;
+  if (st === 'idle') { main = 'Trykk på kartet der du vil'; sub = gpsNow.cls === 'err' ? gpsNow.text : ''; }
+  if (st === 'done') main = 'Du er framme';
+  if (st === 'nav') {
+    bad = !boat.pos || boat.stale || boat.lost;
+    main = bad ? gpsNow.text : `Nå ${boat.cog != null && (boat.sog ?? 0) >= 0.5 ? `${fmtDeg(boat.cog)} · ` : ''}${fmtKn(boat.sog)} kn`;
+    sub = navNow && !navNow.waiting ? `Framme ${fmtTime(navNow.etaEnd)} · ${fmtNm(navNow.rest)}${boat.acc > 30 ? ` · GPS ±${Math.round(boat.acc)} m` : ''}` : '';
+  }
+  setHidden($('card-text'), !main && !sub);
+  setText($('card-main'), main); setText($('card-sub'), sub);
+  $('card-main').classList.toggle('bad', bad);
+}
+let xArmed = 0;
+/** × i kortet (og «Ferdig» når du er framme): ruten tas bort fra kartet. Har du tegnet den selv uten å lagre den, må du trykke to ganger. */
+function clearTrip() {
+  if (unsaved() && Date.now() - xArmed > 4000) { xArmed = Date.now(); toast('Ruten er ikke lagret. Trykk × igjen for å fjerne den.', 4000); return; }
+  xArmed = 0; chartRun++; cancelTrip();
+  route = { ...blankRoute(), mode: route.mode }; nav = { active: false, idx: 1 };
+  targetLine?.setLatLngs([]); setText($('rt-offline-status'), '');
+  commitRoute(); syncWake();
+}
+function setMode(v) {
+  if (!v || v === route.mode) return;
+  route.mode = v; route.done = false; saveRoute(); simCache.t = 0;
+  if (route.auto) computeTrip();
+  renderRoute(); scheduleTacks(); updateNav();
+}
+/** Vinden der båten er (eller midt i kartet), øverst til venstre. Pilen peker dit vinden blåser. */
+function renderWind() {
+  const here = boat.pos && !boat.lost ? boat.pos : map && map.getCenter();
+  if (!here) return;
+  const c = conditions(here.lat, here.lng, nowMs()), w = c.wind, b = $('btn-wind');
+  const how = !w || drillWind() ? '' : c.observed ? (settings.obsWind.dirOnly ? 'rettet' : 'egen vind') : c.age != null && c.age > 3 * 3600e3 ? `varsel fra ${sinceText(nowMs() - c.age)}` : '';
+  b.classList.toggle('none', !w);
+  if (w) { $('wb-arrow').style.transform = `rotate(${Math.round(w.dir + 180) % 360}deg)`; $('wb-arrow').style.setProperty('--c', windColour(w.ms)); }
+  setText($('wb-ms'), w ? `${Math.round(w.ms)} m/s` : 'Vind');
+  setText($('wb-from'), w ? `fra ${compass(w.dir)}${how ? ` · ${how}` : ''}` : cached('wind', here.lat, here.lng) !== undefined ? 'ikke hentet' : 'henter …');
+  b.setAttribute('aria-label', w ? `Vind fra ${fmtDeg(w.dir)} (${compass(w.dir)}), ${Math.round(w.ms)} m/s${how ? `, ${how}` : ''}` : 'Vær');
 }
 
 /**
@@ -795,7 +957,7 @@ function renderRoute() {
  * og om turen ender (eller går) i mørke. wx = simulert tur med vær, eller null. arr = ankomsttid (ms).
  */
 function tripNotes(wx, arr) {
-  const info = [], warns = [];
+  const info = [], warns = [], short = []; // short: det samme som warns, i et par ord til kortet
   const dep = departTime();
   const a = route.wps[0], b = route.wps[route.wps.length - 1];
   if (wx) {
@@ -803,12 +965,15 @@ function tripNotes(wx, arr) {
     if (tw.weather && tw.wmax) {
       const lo = Math.round(tw.wmin.v), hi = Math.round(tw.wmax.v);
       info.push(`Vind ${lo === hi ? hi : `${lo}–${hi}`} m/s${tw.gmax ? `, kast opptil ${Math.round(tw.gmax.v)}` : ''}${tw.hmax ? ` · bølger opptil ${fmtKn(tw.hmax.v)} m` : ''}`);
+      if (tw.wmax.v > settings.comfortWind) short.push('mye vind'); else if (tw.gmax && tw.gmax.v > settings.comfortWind * 1.35) short.push(`kast opptil ${Math.round(tw.gmax.v)} m/s`);
       if (tw.wmax.v > settings.comfortWind) warns.push(`Mye vind: opptil ${Math.round(tw.wmax.v)} m/s (${beaufortName(tw.wmax.v)}) rundt kl. ${hm(tw.wmax.t)} – over grensen din på ${fmtKn(settings.comfortWind)} m/s.`);
       else if (tw.gmax && tw.gmax.v > settings.comfortWind * 1.35) warns.push(`Sterke kast: opptil ${Math.round(tw.gmax.v)} m/s rundt kl. ${hm(tw.gmax.t)}.`);
+      if (tw.hmax && tw.hmax.v > settings.comfortWave) short.push('høye bølger');
       if (tw.hmax && tw.hmax.v > settings.comfortWave) warns.push(`Bølger opptil ${fmtKn(tw.hmax.v)} m rundt kl. ${hm(tw.hmax.t)} – over grensen din på ${fmtKn(settings.comfortWave)} m.`);
       const reef = isMotor() ? null : reefAdvice(tw.wmax.v, tw.gmax ? tw.gmax.v : 0);
+      if (reef) short.push(reef.level === 3 ? 'tre rev' : `ta ${reef.level === 1 ? 'ett' : 'to'} rev før du drar`);
       if (reef) warns.push(reef.level === 3 ? 'Så mye vind krever tre rev. Vurder å vente, eller å gå for motor i ly.' : `Ta ${reef.level === 1 ? 'ett' : 'to'} rev før du drar (${reef.short.split(':')[0].replace(/^Kast/, 'kast')} på det meste). Det er mye enklere i havna.`);
-      if (tw.fog) warns.push('Det er varslet tåke underveis.');
+      if (tw.fog) { short.push('tåke'); warns.push('Det er varslet tåke underveis.'); }
     }
   }
   // Lys: hvor mye av turen går i mørke (sola mer enn 6° under horisonten)?
@@ -821,12 +986,13 @@ function tripNotes(wx, arr) {
   const atArr = lightAt(arr, b.lat, b.lng);
   if (atArr === 'night') {
     const when = sun.dawn && arr < sun.dawn ? `lyst fra ca. kl. ${hm(sun.dawn)}` : sun.dusk ? `mørkt fra ca. kl. ${hm(sun.dusk)}` : 'mørketid';
+    short.push('mørkt når du kommer fram');
     warns.push(`Ankomst kl. ${hm(arr)} er i mørket (${when}).${dark > 20 * 60e3 ? ' ' + darkText : ''}`);
-  } else if (dark > 20 * 60e3) warns.push(darkText);
+  } else if (dark > 20 * 60e3) { short.push('mørkt underveis'); warns.push(darkText); }
   else if (atArr === 'twilight' && sun.set) info.push(`Ankomst i skumringen (sol ned ${hm(sun.set)})`);
   if (sun.up === 'normal') info.push(`Sol opp ${hm(sun.rise)}, ned ${hm(sun.set)}`);
   else info.push(sun.up === 'always' ? 'Midnattssol' : 'Mørketid');
-  return { info, warns, dark };
+  return { info, warns, short, dark };
 }
 
 // ---------- Beste avreisetid ----------
@@ -931,13 +1097,6 @@ async function saveCharts() {
     ? `Sjøkartet langs ruten er lagret (${ok} kartblad, zoom ${zooms[0]}–${zooms[zooms.length - 1]}) og vises også uten nett.`
     : `Lagret ${ok} av ${tiles.length} kartblad. Prøv igjen når dekningen er bedre.`;
 }
-let prefNote = '';
-const mixText = legs => {
-  const by = {};
-  legs.forEach(l => { by[l.label] = (by[l.label] || 0) + l.hours; });
-  // (Det som varer under et halvt minutt, sløyfes: «Slør 0 min» sier ingenting.)
-  return Object.entries(by).sort((a, b) => b[1] - a[1]).filter(([, h], i) => !i || h * 60 >= 0.5).map(([k, h]) => `${cap(k)} ${fmtDuration(h)}`).join(', ');
-};
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 function setSeg(id, v) {
   document.querySelectorAll(`#${id} button`).forEach(b => { b.setAttribute('aria-checked', String(b.dataset.v === v)); });
@@ -962,7 +1121,7 @@ async function runCheck() {
   const wps = route.wps.map(w => ({ lat: w.lat, lng: w.lng }));
   if (wps.length < 2 || !wps.some(covered)) {
     checkLayer.clearLayers(); legChecks = [];
-    if (openId === 'sheet-route') renderRoute();
+    refreshTrip();
     return;
   }
   const res = await checkRoute(wps, routeCfg('fast'));
@@ -976,23 +1135,23 @@ async function runCheck() {
   legChecks = res.legs;
   checkLayer.clearLayers();
   for (const l of legChecks) if (l.at) L.circleMarker([l.at.lat, l.at.lng], { radius: 10, color: '#dc2626', weight: 3, fillColor: '#dc2626', fillOpacity: 0.3, interactive: false }).addTo(checkLayer);
-  if (openId === 'sheet-route') renderRoute();
+  refreshTrip();
 }
 
-// ---------- Tur: «Seil hit» med automatisk trygg rute ----------
-let trip = { run: 0, busy: false, key: null, alts: null, announce: false, kept: false };
+// ---------- Tur til stedet du har valgt, med trygg rute ----------
+let trip = { run: 0, busy: false, key: null, alts: null, announce: false, kept: false, notes: [] }; // notes: det beregningen sa fra om
 
 /** Ruten er byttet ut: en beregning som pågår, skal ikke legge resultatet sitt oppå den nye ruten. */
 function cancelTrip() {
-  trip.run++; trip.busy = false; trip.key = null; trip.alts = null; trip.announce = false; trip.kept = false;
+  trip.run++; trip.busy = false; trip.key = null; trip.alts = null; trip.announce = false; trip.kept = false; trip.notes = [];
   $('br-status').textContent = '';
 }
 /** Ruten er endret for hånd: da er den ikke lenger en beregnet tur. */
-function editedByHand() { route.auto = false; route.pending = null; cancelTrip(); }
+function editedByHand() { route.auto = false; route.pending = null; route.done = false; cancelTrip(); }
 
 /**
  * Ny tur fra båten (eller hjemmehavna) til et punkt, med trygg rute beregnet med en gang.
- * opts.start: 'home' | 'here' = brukeren har valgt hvor turen starter (se startOnLand).
+ * opts.mode: 'sail' | 'motor'. opts.start: 'home' | 'here' = brukeren har valgt hvor turen starter (se startOnLand).
  */
 function planTrip(dest, opts = {}) {
   const fromBoat = !!boat.pos && !boat.lost && opts.start !== 'home';
@@ -1001,7 +1160,7 @@ function planTrip(dest, opts = {}) {
   // Ny rute fra der båten er: resten av den gamle ruten gjelder til den nye er klar – og blir stående om beregningen ikke lykkes
   const keep = (opts.keep || []).map(w => ({ lat: w.lat, lng: w.lng }));
   cancelTrip();
-  route = { ...blankRoute(), mode: route.mode || 'sail', pref: route.pref || 'fast', auto: true, name: opts.name || '', toName: opts.toName || '',
+  route = { ...blankRoute(), mode: opts.mode || route.mode || 'sail', pref: route.pref || 'fast', auto: true, name: opts.name || '', toName: opts.toName || '',
     from, to, fromName: fromBoat ? 'din posisjon' : settings.home.name, wps: keep.length ? [from, ...keep] : [from, to] };
   if (opts.speed > 0) route.speed = opts.speed;
   if (opts.departure) route.departure = opts.departure;
@@ -1010,12 +1169,12 @@ function planTrip(dest, opts = {}) {
   // Underveis fortsetter navigasjonen mot det samme punktet som før, og så langs den nye ruten når den er klar
   nav = { active: !!opts.resume, idx: 1 };
   if (!nav.active) targetLine?.setLatLngs([]);
-  addMode = false; updateAddChip();
+  addMode = false; updateAddChip(); setPick(null); closeSheets();
   trip.announce = !!opts.resume; trip.kept = keep.length > 0;
   bestDep = null;
   commitRoute();
-  if (opts.resume) toast('Beregner ny rute herfra …');
-  else { openSheet('sheet-route'); fitRoute(); }
+  if (opts.resume) toast('Regner ut ny rute herfra …');
+  else fitRoute();
   computeTrip();
 }
 
@@ -1023,7 +1182,7 @@ function planTrip(dest, opts = {}) {
  * Planlegges turen hjemmefra, ligger ikke båten der telefonen er. Er telefonen på land, starter turen derfor fra
  * hjemmehavna – unntatt når den er langt unna (da er du trolig på tur med båten, og spaserer i havna). Er den utenfor
  * dybdedataene, kan ingen trygg rute regnes ut derfra: også da starter turen fra hjemmehavna.
- * Arket sier hvor turen starter, med en knapp for å velge det andre. Gir false hvis turen er byttet ut imens.
+ * Kortet sier hvor turen starter, og «Om turen» har en knapp for å velge det andre. Gir false hvis turen er byttet ut imens.
  */
 const ABOARD_M = 150, AWAY_NM = 15; // om bord: telefonen er på vannet i dybdedataene, eller så nær (GPS-feil, smale havner)
 async function startOnLand() {
@@ -1054,7 +1213,7 @@ async function computeTrip() {
     status.textContent = `Utenfor området med dybdedata (foreløpig ${COVERAGE.name}): ${trip.kept ? 'ingen ny rute er beregnet' : 'ruten er en rett linje'}. Sjekk sjøkartet.`;
     trip.alts = null;
     if (trip.announce) { trip.announce = false; toast(status.textContent, 6000); }
-    tripFailed();
+    tripFailed(); renderRoute(); drawRoute();
     return;
   }
   const depart = departTime();
@@ -1082,8 +1241,10 @@ async function computeTrip() {
       r.hoursSim = r.legs.reduce((a, l) => a + l.hours, 0);
     }
     trip.alts = alts; trip.key = key; trip.kept = false; route.pending = null;
-    status.textContent = [!wx.nodes.length ? 'Fikk ikke værdata – korteste trygge rute ved fast fart.'
-      : wx.nodes.length < wx.total ? 'Fikk bare hentet deler av varselet – ruten er regnet med det som kom.' : '', ...(fast.notes || [])].filter(Boolean).join(' ');
+    trip.notes = [!wx.nodes.length ? 'Fikk ikke værdata – korteste trygge rute ved fast fart.'
+      : wx.nodes.length < wx.total ? 'Fikk bare hentet deler av varselet – ruten er regnet med det som kom.' : '', ...(fast.notes || [])].filter(Boolean);
+    // I kortet står bare det som har noe å si for turen (at den starter et lite stykke fra brygga, står under «Om turen»)
+    status.textContent = trip.notes.filter(t => !/^(Startpunktet|Lang tur)/.test(t)).join(' ');
     trip.busy = false;
     applyPref(!nav.active);
     if (trip.announce) { trip.announce = false; toast(`Ny rute klar: ${fmtNm(fast.dist)}`); }
@@ -1091,7 +1252,7 @@ async function computeTrip() {
     if (run === trip.run) {
       status.textContent = String(err.message || err);
       if (trip.announce) { trip.announce = false; toast(`Fikk ikke beregnet ny rute: ${status.textContent}${trip.kept ? ' Den gamle ruten gjelder fortsatt.' : ''}`, 8000); }
-      tripFailed();
+      tripFailed(); drawRoute();
     }
   } finally {
     if (run === trip.run) { trip.busy = false; renderRoute(); }
@@ -1119,21 +1280,25 @@ function wxSampler(wx) {
   };
 }
 
-/** Vis hele ruten i den delen av kartet som ikke er dekket av arket, tidslinjen eller knappene. */
-function fitRoute() {
+let fitLater = false; // slagene er ikke regnet ut ennå: se etter om de får plass når de er klare (se updateTacks)
+/** Vis hele veien (også slagene ut til siden) i den delen av kartet som ikke er dekket av kortet eller knappene. */
+function fitRoute(again = false) {
   if (route.wps.length < 2) return;
-  const size = map.getSize(), wide = window.innerWidth >= 820;
-  const sheet = openId ? document.getElementById(openId) : null;
-  // Så mye av kartet arket dekker: nedenfra på telefon (arket står helt nederst på skjermen), fra venstre på bred skjerm
-  let under = sheet && !wide ? Math.max(0, $('map').getBoundingClientRect().bottom - (window.innerHeight - sheet.offsetHeight)) : 0;
-  const side = sheet && wide ? Math.min(420, Math.max(0, size.x - 300)) : 0;
-  // På en liten skjerm dekker arket nesten hele kartet. Da må det likevel være et felt å vise ruten i,
-  // ellers regner kartet seg fram til et meningsløst utsnitt (helt inn, eller langt ut).
-  const TOP = 66, MIN = 100; // TOP: rett under tidslinjen øverst i kartet
-  under = Math.min(under, Math.max(0, size.y - TOP - 16 - MIN));
-  // maxZoom: en kort rute skal ikke zoome lenger inn enn sjøkartet har detaljer til
-  map.fitBounds(L.latLngBounds(route.wps.map(w => [w.lat, w.lng])),
-    { paddingTopLeft: [30 + side, TOP], paddingBottomRight: [wide ? 30 : 64, 16 + under], maxZoom: 16 });
+  const { m, open } = openAreas(), at = p => [p.lat, p.lng];
+  const b = L.latLngBounds([...route.wps.map(at), ...(plan && plan.of === wpsKey(route.wps) ? plan.segs.flatMap(x => [LL(x.a), LL(x.b)]) : [])]);
+  if (again) { // slagene er klare: flytt bare kartet hvis noe av veien ligger utenfor det som synes
+    const p = map.latLngToContainerPoint(b.getSouthWest()), q = map.latLngToContainerPoint(b.getNorthEast());
+    if (open.some(f => p.x >= f.left - m.left + 8 && q.x <= f.right - m.left - 8 && q.y >= f.top - m.top + 8 && p.y <= f.bottom - m.top - 8)) return;
+  }
+  // Så mye er dekket på hver side. (På en liten skjerm må det likevel være et felt å vise ruten i.) På bred skjerm velges den
+  // siden av kortet der ruten blir størst. maxZoom: en kort rute skal ikke zoome lenger inn enn sjøkartet har detaljer til
+  let best = null;
+  for (const f of open) {
+    const left = f.left - m.left + 34, right = m.right - f.right + 66, top = f.top - m.top + 72, bottom = Math.min(m.bottom - f.bottom + 34, Math.max(0, m.height - top - 100));
+    const z = Math.min(16, map.getBoundsZoom(b, false, L.point(left + right, top + bottom)));
+    if (!best || z > best.z) best = { z, o: { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom], maxZoom: 16 } };
+  }
+  map.fitBounds(b, best.o);
 }
 function applyPref(fit = false) {
   const alts = trip.alts;
@@ -1143,16 +1308,17 @@ function applyPref(fit = false) {
   if (nav.active) nav.idx = boat.pos ? nearestLegIdx(boat.pos) : 1;
   simCache.t = 0;
   commitRoute();
-  if (fit) fitRoute();
+  if (fit) { fitLater = true; fitRoute(); }
 }
 
 function renderSaved() {
   const saved = load('routes.v1', []);
+  setText($('mr-saved'), saved.length ? `${saved.length} ${saved.length > 1 ? 'ruter' : 'rute'}, eller tegn en selv` : 'Ingen ennå. Du kan også tegne en selv.');
   setHtml($('rt-saved'), saved.length ? saved.map((r, i) => {
     const d = routeLegs(r.wps).reduce((s, l) => s + l.dist, 0);
-    return `<li><span class="name">${esc(r.name || 'Uten navn')}<small>${r.wps.length} punkter · ${fmtNm(d)}</small></span>
-      <button data-load="${i}">Åpne</button><button data-del="${i}" class="danger" aria-label="Slett ${esc(r.name)}">Slett</button></li>`;
-  }).join('') : '<li class="hint">Ingen lagrede ruter ennå.</li>');
+    return `<li><span class="name">${esc(r.name || 'Uten navn')}<small>${fmtNm(d)}</small></span>
+      <button type="button" data-load="${i}">Åpne</button><button type="button" data-del="${i}" class="danger" aria-label="Slett ${esc(r.name)}">Slett</button></li>`;
+  }).join('') : '<li class="hint">Ingen lagrede ruter ennå. En rute lagres under «Mer» → «Om turen».</li>');
 }
 
 /** Etappen båten er nærmest: gir indeksen til punktet i enden av den (punktet det skal styres mot). */
@@ -1176,15 +1342,14 @@ function startNav(idx) {
   if (route.wps.length < 1) return;
   if (idx == null) idx = route.wps.length > 1 ? (boat.pos ? nearestLegIdx(boat.pos) : 1) : 0;
   nav = { active: true, idx };
-  addMode = false;
-  closeSheets();
+  route.done = false;
+  addMode = false; updateAddChip(); setPick(null); closeSheets();
   setFollow(true);
   fitNav = nowMs();
   commitRoute();
   syncWake();
   showWxBar();
   if (drill) toast('Øvelse: båten er simulert, og tiden går fortere enn på sjøen.', 5000);
-  else toast(`Navigerer mot punkt ${idx + 1}`);
 }
 
 function stopNav() {
@@ -1230,16 +1395,20 @@ function updateNav() {
       if (dtw <= reach || passed) {
         if (isLast) {
           if (drill) { endDrill('fremme'); return; }
-          toast('Fremme ved siste punkt. God tur!', 5000);
+          route.done = true; // (kortet sier «Du er framme», til du trykker «Ferdig»)
           stopNav();
+          if (openId) toast('Du er framme', 5000);
           return;
         }
+        const was = shown.course;
         nav.idx++;
         ahead.t = 0; // ny etappe: mål mot land og grunner med en gang
         save('nav.v1', nav);
         drawRoute(); renderRoute();
-        toast(`Punkt ${nav.idx} passert – videre mot punkt ${nav.idx + 1}`);
-        return updateNav();
+        updateNav();
+        // Kursen i kortet er byttet: si fra. (Må båten slå eller jibbe her, sier rådet det selv.)
+        if (assist && shown.idx === nav.idx && !$('assist').classList.contains('urgent') && Math.abs(angleDiff(was, shown.course)) >= 5) toast(`Ny kurs: styr ${fmtDeg(shown.course)}`, 5000);
+        return;
       }
       const btw = bearing(fix, tgt);
       const gpsSpd = (avgSog() ?? 0) > 0.5;
@@ -1332,11 +1501,13 @@ function updateNav() {
     }
   }
   if (!n || n.waiting) assist = null;
+  navNow = n;
   lookAhead();
-  renderInstruments(n);
+  renderWind();
   renderAssist();
   renderAlert();
   renderMob();
+  renderCard();
   followBoat();
   if (sailing.adopt != null && assist && assist.wind) adoptWind(sailing.adopt);
 }
@@ -1532,36 +1703,6 @@ function trackCourse(a) {
   const cog = norm360(m.legBrg - Math.atan2(m.xte, m.fwd) * 180 / Math.PI);
   return { cog, corr: angleDiff(a.btw, cog), heading: b.heading, sog: b.sog, bs: b.bs, twa: b.twa, side: b.side, label: b.label,
     pt: m.pt, nm: distanceNm(boat.pos, m.pt), xte: m.xte };
-}
-
-function cell(k, v, unit = '', cls = '') {
-  return `<div class="cell ${cls}"><div class="k">${k}</div><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div></div>`;
-}
-
-let instrHtml = '';
-function renderInstruments(n) {
-  let h = cell('Fart (SOG)', fmtKn(boat.sog), 'kn') + cell('Kurs (COG)', fmtDeg(boat.cog));
-  const here = (boat.pos && !boat.lost ? boat.pos : null) || (map && map.getCenter());
-  if (here) {
-    const c = conditions(here.lat, here.lng, nowMs()), w = c.wind;
-    const key = drillWind() ? 'Vind' : c.observed ? (settings.obsWind.dirOnly ? 'Rettet vind' : 'Egen vind') : boat.pos && !boat.lost ? 'Vind' : 'Vind (kart)';
-    h += cell(`${key}${w ? ' ' + compass(w.dir) : ''}`, w ? fmtDeg(w.dir) : '–', w ? `${Math.round(w.ms)} m/s` : '', 'wind');
-  }
-  if (n && !n.waiting) {
-    const xteAbs = Math.abs(n.xte ?? 0);
-    // Avviket i meter så lenge det er under 1000 m (da får tallet plass på en telefon), S = styrbord, B = babord for linjen
-    const xm = xteAbs * 1852, side = n.xte == null ? '' : n.xte > 0 ? ' S' : ' B';
-    const [xv, xu] = n.xte == null ? ['–', ''] : xm < 995 ? [Math.round(xm / (xm < 100 ? 1 : 10)) * (xm < 100 ? 1 : 10), 'm'] : [fmtKn(xteAbs), 'nm'];
-    h += cell(`Peiling pkt ${n.idx + 1}`, fmtDeg(n.btw)) +
-      cell('Avstand', ...fmtNm(n.dtw).split(' ')) +
-      cell('Kursavvik', xv, xu + side, xteAbs > (n.tack ? 0.6 : 0.1) ? 'warn' : '') + // under kryss er avvik fra linja normalt
-      cell('VMG', fmtKn(n.vmg), 'kn') +
-      cell(`ETA mål${n.usingGps ? '' : ' *'}`, ...(isNaN(n.etaEnd) ? ['–'] : [hm(n.etaEnd), n.etaEnd.toDateString() === new Date(nowMs()).toDateString() ? '' : n.etaEnd.toLocaleDateString('nb-NO', { weekday: 'short' })]));
-  } else if (n && n.waiting) {
-    h += cell(`Mot pkt ${n.idx + 1}`, 'venter på GPS', '', 'wide');
-  }
-  if (h !== instrHtml) { instrHtml = h; $('instr-grid').innerHTML = h; } // ikke rør skjermen når ingenting er endret
-  $('navbtns').hidden = !(n && !n.waiting) || !!drill;
 }
 
 // ---------- Grunt forut: stråler fra båten mot dybdedataene ----------
@@ -2113,14 +2254,30 @@ function sinceText(t) {
 /** Alder i sekunder som tekst: «25 s», «3 min». */
 const ageText = secs => (secs < 90 ? `${Math.round(secs)} s` : fmtDuration(secs / 3600));
 
+/** Det neste som skjer når etappen seiles rett fram: «Ny kurs 075° om ca. 12 min», eller «Framme om ca. 40 min». */
+function comingUp() {
+  const n = navNow, speed = isMotor() ? settings.motorSpeed : (+route.speed || settings.sailSpeed);
+  if (!n || n.waiting || isNaN(n.etaNext)) return '';
+  const when = t => { const min = (t - nowMs()) / 60e3; return `om ${min < 1 ? 'under 1 min' : `ca. ${fmtDuration(Math.round(min) / 60)}`}`; };
+  let t = n.etaNext.getTime();
+  for (let k = nav.idx; k < route.wps.length - 1; k++) {
+    const x = plan && plan.done && plan.segs.find(q => q.leg === k), cog = x ? x.cog : bearing(route.wps[k], route.wps[k + 1]);
+    if (x && x.turn) return `${x.turn === 'slå' ? 'Slå' : 'Jibb'} ${when(t)}`;
+    if (Math.abs(angleDiff(shown.course, cog)) >= 5) return `Ny kurs ${fmtDeg(cog)} ${when(t)}`; // (under fem grader er det i praksis den samme kursen)
+    const l = simCache.legs[k - nav.idx + 1];
+    t += (l ? l.hours : distanceNm(route.wps[k], route.wps[k + 1]) / speed) * 3.6e6;
+  }
+  return `Framme ${when(n.etaEnd.getTime())}`;
+}
+
 function renderAssist() {
   const el = $('assist');
   if (!assistLayer) assistLayer = L.layerGroup().addTo(map);
-  assistLayer.clearLayers();
+  assistLayer.clearLayers(); nums.now = []; nums.marks = [];
   const a = assist;
-  if (plannedFrom() !== tackFrom) drawTacks(tackInfo);
+  if (plannedFrom() !== tackFrom) drawPlan();
   if (drill) drill.hl = null;
-  if (!a || !nav.active || mob) { targetLine.setLatLngs([]); setHidden(el, true); return; }
+  if (!a || !nav.active || mob) { targetLine.setLatLngs([]); setHidden(el, true); $('card').classList.remove('urgent'); el.classList.remove('urgent'); placeCourses(); return; }
   showCourse(a);
   let hl = headline(a);
   if (hl.last || (a.mode === 'direct' && a.lastBoard && !a.turn)) lastSaid = { idx: nav.idx, side: a.side, t: nowMs() };
@@ -2146,28 +2303,32 @@ function renderAssist() {
   // Er rett kurs stengt, sier rådet det selv (se headline): merknaden tilbyr da bare en ny rute
   const offer = !!(a.blocked || off || a.lineShut); // tilby «Ny rute herfra»
   const blind = a.noDepth && a.mode !== 'nowind' ? 'Ingen dybdedata her – rådene tar ikke hensyn til land og grunner.'
-    : a.mode === 'tack' && settings.showTacks && boards && boards.gen === ahead.gen && boards.path && boards.unread ? 'Den stiplede veien videre er ikke sjekket mot land og grunner.' : '';
+    : a.mode === 'tack' && boards && boards.gen === ahead.gen && boards.path && boards.unread ? 'Den stiplede veien videre er ikke sjekket mot land og grunner.' : '';
   const note = a.blocked ? (/ny rute herfra/.test(hl.sub) ? '' : 'Du kan også lage en ny rute herfra.') : [off ? `Du er ${fmtNm(Math.abs(a.xte))} fra rutelinjen.` : '', blind].filter(Boolean).join(' ');
   const w = a.wind;
   const oldForecast = a.age != null && a.age > 3 * 3600e3 ? sinceText(nowMs() - a.age) : '';
-  setText($('as-main'), hl.main); setText($('as-tag'), hl.tag || ''); setText($('as-sub'), hl.sub || '');
+  // Er det ikke noe å passe på, står det hva som skjer etterpå. I en seiltur må kortet også si når det skal gås for motor.
+  const engine = a.mode === 'motor' && !isMotor() && !(navNow && navNow.etaNext - now < 3 * 60e3);
+  const sub = !hl.calm ? hl.sub : engine ? 'Lite vind – gå for motor' : comingUp() || hl.sub;
+  setText($('as-main'), hl.main); setText($('as-tag'), hl.tag || ''); setText($('as-sub'), sub || '');
   setText($('as-note'), note); setHidden($('as-note'), !note);
   const tip = renderCoach(a, hl);
-  setText($('as-why'), `${assistOpen ? 'Skjul forklaring' : 'Hvorfor?'}${oldForecast ? ` · varsel fra ${oldForecast}` : ''}${!a.observed || drillWind() ? '' : windByBoat() ? ' · vinden er rettet' : ' · egen vind'}`);
+  setText($('as-why'), assistOpen ? 'Skjul' : 'Hvorfor?');
   $('assist-toggle').setAttribute('aria-expanded', String(assistOpen));
   setHidden($('as-usewind'), !(tip && tip.shift != null)); setHidden($('as-reroute'), !(offer && !assistOpen));
   setHidden($('as-quick'), $('as-usewind').hidden && $('as-reroute').hidden);
   setHidden($('as-more'), !assistOpen);
   if (assistOpen) {
     setHtml($('as-explain'), explain(a, sailCfg(), { observed: a.observed, drill: drillWind(), forecast: a.forecast, byBoat: windByBoat(), keptTack: a.keptTack, oldForecast, windFar: a.far }).map(t => `<li>${esc(t)}</li>`).join('') +
-      `${tip && tip.reef ? `<li>${esc(tip.reef.why)}</li>` : ''}<li>${esc(rightOfWay(a.mode === 'motor' ? null : (a.track || a).side))}</li><li class="hint">Fart er anslått fra polardiagram for Bavaria Cruiser 31 × ${Math.round(settings.perf * 100)} % ytelse. Kursene er rettvisende og over grunn, som «Kurs (COG)». På bidevind er ca. 4° avdrift regnet med.</li>`);
+      `${tip && tip.reef ? `<li>${esc(tip.reef.why)}</li>` : ''}<li>${esc(rightOfWay(a.mode === 'motor' ? null : (a.track || a).side))}</li><li class="hint">Fart er anslått fra polardiagram for Bavaria Cruiser 31 × ${Math.round(settings.perf * 100)} % ytelse. Kursene er rettvisende og over grunn, som kursen etter «Nå» nederst. På bidevind er ca. 4° avdrift regnet med.</li>`);
     setText($('as-wflabel'), drillWind() ? 'Prøv en annen vind:' : a.observed ? (settings.obsWind.dirOnly ? 'Retningen er rettet her. Styrken følger varselet.' : `Egen vind – gjelder til kl. ${hm(settings.obsWind.at + OBS_MS)}`) : 'Stemmer ikke vinden? Juster den her:');
     setText($('as-wfdir'), w ? `${fmtDeg(w.dir)} ${compass(w.dir)}` : '–');
     setText($('as-wfms'), w ? `${fmtKn(w.ms)} m/s` : '–');
     setHidden($('as-forecast'), !a.observed || drillWind());
   }
   setHidden(el, false);
-  el.classList.toggle('urgent', !!hl.urgent);
+  el.classList.toggle('open', assistOpen);
+  el.classList.toggle('urgent', !!hl.urgent); $('card').classList.toggle('urgent', !!hl.urgent);
   if (hl.urgent) remind(hl.main);
   el.classList.toggle('soon', !!hl.soon);
   el.classList.toggle('warn', !!note);
@@ -2176,11 +2337,12 @@ function renderAssist() {
   // Uten en kurs å tegne (for trangt, nær målet, ingen vinddata) vises peilingen til punktet
   const tgt = route.wps[nav.idx];
   targetLine.setLatLngs(!drawn && boat.pos ? [[boat.pos.lat, boat.pos.lng], [tgt.lat, tgt.lng]] : []);
+  placeCourses();
 }
 
 // ---------- Den blå streken: veien båten skal seile herfra til neste punkt ----------
 // Heltrukket er kursen som gjelder nå: helt til der båten skal slå («Slå her»), eller til punktet. Stiplet er baugene
-// etterpå. Streken starter alltid i båten og følger rådet. Sikksakken fra planleggingen vises bare for senere etapper.
+// etterpå. Streken starter alltid i båten og følger rådet. Planen fra før avreise vises bare for etappene etter neste punkt.
 let boards = null; // baugene etter neste slag: { gen, idx, side, blind, A, B, at, t, busy, path, complete }
 const PLAN_MOVE_NM = 0.03, PLAN_MS = 60000; // regnes på nytt når stedet båten skal slå har flyttet seg ca. 55 m, eller etter ett minutt
 /** Baugene fra `at`, der båten slår fra baugen A til B. Regnes ut i bakgrunnen; null til de er klare. */
@@ -2206,26 +2368,27 @@ function boardsAfter(a, at, A, B) {
 function drawCourse(a, hl) {
   courseEnd = null;
   if (a.mode === 'nowind' || a.approach || a.shoalHere || !boat.pos) return false;
-  const css = getComputedStyle(document.documentElement), colour = getTackColour(), edge = css.getPropertyValue('--casing').trim() || '#ffffff';
-  const ll = p => (Array.isArray(p) ? p : [p.lat, p.lng]), here = ll(boat.pos), tgt = route.wps[nav.idx];
-  // Lys kant rundt streken, så den skiller seg fra dybdekurver og kabler i sjøkartet
+  const colour = getTackColour(), edge = getCasing(), here = LL(boat.pos), tgt = route.wps[nav.idx], ll = LL;
+  const back = a.back && ((a.blocked && !a.turn) || a.cornered) ? a.back : null, course = hl.turnTo ?? (back ? back.steer : a.steer) ?? shown.course;
+  // Heltrukket, med kursen fra rådet på. Lys kant rundt streken, så den skiller seg fra dybdekurver og kabler i sjøkartet
   const solid = pts => {
-    L.polyline(pts, { color: edge, weight: 9, opacity: 0.8, interactive: false, className: 'casing' }).addTo(assistLayer);
+    L.polyline(pts, { color: edge, weight: 9, opacity: 0.85, interactive: false, className: 'casing' }).addTo(assistLayer);
     L.polyline(pts, { color: colour, weight: 5, opacity: 0.95, interactive: false }).addTo(assistLayer);
     courseEnd = pts[pts.length - 1];
+    nums.now.unshift({ a: here, b: courseEnd, cog: course, kind: 'sail', text: fmtDeg(course) });
   };
   const dashed = pts => {
     L.polyline(pts, { color: edge, weight: 7, opacity: 0.6, interactive: false, className: 'casing' }).addTo(assistLayer);
     L.polyline(pts, { color: colour, weight: 3.5, dashArray: '7 8', opacity: 0.95, interactive: false }).addTo(assistLayer);
+    const at = p => (Array.isArray(p) ? { lat: p[0], lng: p[1] } : p), near = (x, y) => Math.abs(angleDiff(x, y)) <= 3;
+    for (let i = 1; i < pts.length; i++) {
+      // (Tallet er kursen rådet kommer til å gi. Retningen på streken kan ligge en grad eller to unna.)
+      const brg = bearing(at(pts[i - 1]), at(pts[i])), cog = a.other && near(brg, a.other.cog) ? a.other.cog : a.cog != null && near(brg, a.cog) ? a.steer ?? a.cog : brg;
+      nums.now.push({ a: pts[i - 1], b: pts[i], cog, kind: 'sail', text: fmtDeg(cog) });
+      if (i > 1) ringAt(pts[i - 1], assistLayer, nums.marks);
+    }
   };
-  const turnMark = (p, cog, turn = a.maneuver) => {
-    const word = { 'slå': 'Slå her', 'jibbe': 'Jibb her' }[turnWord(turn, a.wind)] || 'Skift baug her';
-    const right = Math.sin(cog * Math.PI / 180) >= 0; // merkelappen på utsiden av svingen, så den ikke dekker neste baug …
-    const x = map.project(ll(p), map.getZoom()).x - map.project(map.getCenter(), map.getZoom()).x + map.getSize().x / 2;
-    const tightHere = right ? x > map.getSize().x - 150 : x < 110; // … og under merket når det ikke er plass ved siden av
-    L.marker(ll(p), { interactive: false, keyboard: false, zIndexOffset: 500,
-      icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="turnmark${right ? '' : ' left'}${tightHere ? ' under' : ''}"><i></i><b>${word}</b></div>` }) }).addTo(assistLayer);
-  };
+  const turnMark = (p, cog, turn = a.maneuver) => ringAt(p, assistLayer, nums.marks, TURN_WORD[turnWord(turn, a.wind)] || 'Sving her', cog);
   // For trangt til å krysse, eller rett kurs er stengt: veien tilbake til rutelinjen, eller ingenting
   if ((a.blocked && !a.turn) || a.cornered) {
     if (a.back) solid([here, project(boat.pos, a.back.brg ?? a.back.cog, a.back.nm)]);
@@ -2260,19 +2423,14 @@ function drawCourse(a, hl) {
   const rest = plan ? plan.path.map(ll) : [];
   if (now) {
     const to = rest.length ? rest[0] : project(boat.pos, a.other.cog, reach(a.other));
-    if (settings.showTacks && rest.length > 1) dashed(rest);
+    if (rest.length > 1) dashed(rest);
     solid([here, to]);
     if (rest.length > 1 || (rest.length && !plan.complete)) turnMark(to, a.other.cog); // (ellers er dette siste baug inn mot punktet)
   } else {
     const to = at ? ll(at) : project(boat.pos, a.cog, reach(a));
-    if (settings.showTacks && rest.length) dashed([to, ...rest]);
+    if (rest.length) dashed([to, ...rest]);
     solid([here, to]);
     if (at) turnMark(at, a.cog);
-  }
-  // Når planen ikke går helt fram (for trangt et sted, eller ikke regnet ut ennå), vises laylinene inn til punktet i stedet
-  if (!plan || !plan.complete) {
-    const far = Math.max(a.dist * 1.2, 0.5);
-    for (const c of a.laylines) L.polyline([ll(tgt), project(tgt, (c + 180) % 360, far)], { color: '#64748b', weight: 2, dashArray: '6 6', interactive: false }).addTo(assistLayer);
   }
   return true;
 }
@@ -2356,13 +2514,14 @@ const LEARN = { slaa: 'Lær å slå', jibbe: 'Lær å jibbe', trim: 'Lær å tri
 let learnNow = null; // delen av seilskolen knappen «Lær …» åpner
 /** Figuren og tekstene i panelet. Gir det seillæreren sier nå, eller null. */
 function renderCoach(a, hl) {
-  const c = coach(a, hl, watchSailing(a, hl)), on = !!c && settings.coach;
+  // Figuren og trimrådene vises når du har slått dem på, når du åpner forklaringen, og i en prøveseilas
+  const c = coach(a, hl, watchSailing(a, hl)), on = !!c && (settings.coach || assistOpen || !!drill), text = on || !!(c && c.shift != null);
   setHtml($('as-fig'), on ? figure({ ...c.fig, colour: a.wind ? windColour(a.wind.ms) : '' }) : '');
-  setHtml($('as-coach'), !on ? '' : (c.steps ? `${c.title ? `<b>${esc(c.title)}</b>` : ''}${c.steps.map((s, i) => `<span class="step"><i>${i + 1}</i>${esc(s)}</span>`).join('')}` : `<span>${esc(c.text)}</span>`)
+  setHtml($('as-coach'), !text ? '' : (c.steps ? `${c.title ? `<b>${esc(c.title)}</b>` : ''}${c.steps.map((s, i) => `<span class="step"><i>${i + 1}</i>${esc(s)}</span>`).join('')}` : `<span>${esc(c.text)}</span>`)
     + (c.reef ? `<span class="reef">${esc(c.reef.text)}</span>` : ''));
-  setHidden($('as-fig'), !on); setHidden($('as-coach'), !on);
+  setHidden($('as-fig'), !on); setHidden($('as-coach'), !text);
   setHidden($('as-tag'), on && c.kind === 'nå'); // stegene og figuren sier det samme, og plassen trengs
-  setHidden($('as-why'), on && !!c.steps && !assistOpen); // kort panel når det er noe å gjøre (et trykk åpner forklaringen likevel)
+  setHidden($('as-why'), (!!hl.urgent || (on && !!c.steps)) && !assistOpen); // kort panel når det er noe å gjøre (et trykk åpner forklaringen likevel)
   // Vinden som passer med kursen båten holder: knappen vises også når trimrådene er slått av
   if (c && c.shift != null) { $('as-usewind').dataset.dir = c.shift; setText($('as-usewind'), `Bruk vind fra ${fmtDeg(c.shift)}`); }
   learnNow = c ? c.learn : null;
@@ -2400,7 +2559,7 @@ function setMob() {
   const old = boat.rx && (boat.stale || boat.lost) ? Math.round((Date.now() - boat.rx) / 1000) : 0;
   mob = { lat: boat.pos.lat, lng: boat.pos.lng, t: Date.now(), ...(old ? { old } : {}) };
   save('mob.v1', mob);
-  closeSheets();
+  addMode = false; updateAddChip(); setPick(null); closeSheets();
   if (map.getZoom() < 16) map.setZoom(16, { animate: false });
   setFollow(true);
   syncWake();
@@ -2471,7 +2630,7 @@ function scheduleWx() { wxTimer ||= setTimeout(() => { wxTimer = 0; drawWx(); },
 
 function wxNodes() {
   const b = map.getBounds();
-  const rows = 6, cols = 5;
+  const rows = 4, cols = 3; // få piler: vinden der båten er, står øverst til venstre
   const k = Math.max(1, Math.ceil((b.getNorth() - b.getSouth()) / (rows * GRID_LAT)));
   const j = Math.max(1, Math.ceil((b.getEast() - b.getWest()) / (cols * GRID_LNG)));
   const sLat = k * GRID_LAT, sLng = j * GRID_LNG;
@@ -2528,11 +2687,11 @@ function drawWx() {
   if (missing) want(nodes, scheduleWx);
 }
 
-/** Glidebryteren for tid hører til planleggingen. Underveis vises den bare sammen med Vær-arket, og pilene gjelder nå. */
+/** Glidebryteren for tid vises sammen med «Vær og tidevann». Ellers gjelder pilene i kartet nå. */
 function showWxBar() {
   const bar = document.querySelector('.wxbar');
   if (!bar) return;
-  const hide = (nav.active || drill) && openId !== 'sheet-wx';
+  const hide = openId !== 'sheet-wx';
   if (hide && wxHour) { wxHour = 0; $('wx-time').value = 0; drawWx(); }
   setHidden(bar, hide);
 }
@@ -2634,7 +2793,7 @@ function renderObsNote() {
   $('obs-note').textContent = obsActive()
     ? settings.obsWind.dirOnly ? `Vindretningen er rettet${settings.obsWind.dirOnly === 'boat' ? ' etter hvordan båten seiler' : ''}. Den gjelder i dette området til kl. ${hm(settings.obsWind.at + OBS_MS)}, og styrken følger varselet.`
       : `Egen vind brukes til kl. ${hm(settings.obsWind.at + OBS_MS)}.${settings.obsWind.fixed === 'boat' ? ' Retningen er rettet etter hvordan båten seiler.' : ''} Etter det går appen tilbake til varselet.`
-    : 'Sann vind, rettvisende retning. Seilassistenten bruker den i tre timer i stedet for varselet. Du kan også justere vinden med ett trykk under «Hvorfor?» mens du navigerer.';
+    : 'Sann vind, rettvisende retning. Seilassistenten bruker den i tre timer i stedet for varselet. Underveis kan du også justere vinden under «Hvorfor?».';
 }
 
 // ---------- Sjømerker ----------
@@ -2689,24 +2848,28 @@ function openMark(m) {
   rows.push(['Posisjon', `${fmtLat(m.lat)} ${fmtLng(m.lng)}`]);
   if (boat.pos) rows.push(['Fra båten', `${fmtDeg(bearing(boat.pos, m))} · ${fmtNm(distanceNm(boat.pos, m))}`]);
   h += `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
-  h += `<div class="actions"><button type="button" id="mk-add">Legg til i rute</button></div>
+  h += `<div class="actions"><button type="button" id="mk-go">Dra hit</button></div>
     <p class="hint">Kilde: OpenSeaMap/OpenStreetMap. Kontroller alltid mot sjøkartet. <a href="${esc(d.osm)}" target="_blank" rel="noopener">Se kildedata</a></p>`;
   $('mk-body').innerHTML = h;
-  $('mk-add').onclick = () => { if (inDrill()) return; addWaypoint({ lat: m.lat, lng: m.lng }); toast(`Lagt til som punkt ${route.wps.length}`); };
+  $('mk-go').onclick = () => { if (!inDrill()) setPick({ lat: m.lat, lng: m.lng, name: d.name || d.title }); };
   openSheet('sheet-mark');
 }
 
 // ---------- Ark (paneler) ----------
 let openId = null;
 let school = null; // seilskolen lages første gang den åpnes, og står så der du slapp
-function openSheet(id) {
-  if ((id === 'sheet-route' || id === 'sheet-settings') && inDrill()) return;
+/** Åpner et ark. fromMore: det ble valgt under «Mer», og får en knapp tilbake dit. */
+function openSheet(id, fromMore = false) {
+  if (['sheet-more', 'sheet-route', 'sheet-saved', 'sheet-settings'].includes(id) && inDrill()) return;
   document.querySelectorAll('.sheet').forEach(s => { s.hidden = s.id !== id; });
+  document.querySelectorAll('.sheet .back').forEach(b => { b.hidden = !fromMore; });
+  document.documentElement.classList.add('sheet-open');
   openId = id;
   if (id === 'sheet-school' && !school) school = mountSchool($('school-body'), { done: load('school.v1', {}), onDone: done => save('school.v1', done), onDrill: () => startDrill('havn') });
   else if (id !== 'sheet-school') school?.stop();
-  document.querySelectorAll('#bar [data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === id || (b.id === 'btn-route' && addMode)));
+  if (id === 'sheet-more') renderMore();
   if (id === 'sheet-route') renderRoute();
+  if (id === 'sheet-saved') renderSaved();
   if (id === 'sheet-settings') renderSettings();
   if (id === 'sheet-wx') renderWxSheet();
   showWxBar();
@@ -2719,9 +2882,16 @@ function openSchool(part = null) {
 function closeSheets() {
   school?.stop();
   document.querySelectorAll('.sheet').forEach(s => { s.hidden = true; });
+  document.documentElement.classList.remove('sheet-open');
   openId = null;
-  document.querySelectorAll('#bar [data-sheet]').forEach(b => b.classList.toggle('on', b.id === 'btn-route' && addMode));
   showWxBar();
+}
+/** «Mer»: alt som ikke trengs for å seile dit du skal. */
+function renderMore() {
+  setHidden($('mr-nav'), !nav.active); setSeg('mr-mode', route.mode);
+  setHidden($('btn-route'), !hasTrip());
+  setHidden($('rt-reroute'), !(hasTrip() && boat.pos && !boat.lost && (nav.active || distanceNm(boat.pos, route.wps[0]) > 0.1)));
+  renderSaved();
 }
 
 // ---------- Innstillinger ----------
@@ -2773,7 +2943,7 @@ function bindSettings() {
     const v = parseFloat(String(e.target.value).replace(',', '.'));
     if (!isNaN(v)) { settings[key] = f(v); saveSettings(settings); renderSettings(); }
   });
-  num('st-draft', 'draft'); num('st-margin', 'margin'); num('st-sail', 'sailSpeed');
+  num('st-draft', 'draft'); num('st-margin', 'margin'); num('st-sail', 'sailSpeed', v => (route.speed = Math.max(0.5, v)));
   num('st-motorspeed', 'motorSpeed'); num('st-motorbelow', 'motorBelow');
   num('st-arrival', 'arrivalRadius', v => v / 1852);
   num('st-perf', 'perf', v => Math.min(1.2, Math.max(0.4, v / 100)));
@@ -3021,7 +3191,7 @@ function endDrill(why) {
   renderDrill();
   // Hele turen i kartet: der du seilte (grått), mot ruten
   const all = [...track, ...route.wps].map(p => [p.lat, p.lng]);
-  map.fitBounds(L.latLngBounds(all), { paddingTopLeft: [30, 66], paddingBottomRight: [64, 90], maxZoom: 16 });
+  map.fitBounds(L.latLngBounds(all), { paddingTopLeft: [30, 72], paddingBottomRight: [66, 170], maxZoom: 16 });
 }
 function renderDrill() {
   const d = drill;
@@ -3100,18 +3270,32 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Knapper ----------
 function bindUi() {
-  $('btn-follow').addEventListener('click', () => setFollow(!follow));
-  document.querySelectorAll('#bar [data-sheet]').forEach(b => b.addEventListener('click', () => {
-    openId === b.dataset.sheet ? closeSheets() : openSheet(b.dataset.sheet);
-  }));
-  document.querySelectorAll('.sheet .close').forEach(b => b.addEventListener('click', () => {
-    closeSheets();
-    if (addMode) setAddMode(false);
-  }));
+  $('btn-more').addEventListener('click', () => openSheet('sheet-more'));
+  document.querySelectorAll('#sheet-more [data-sheet]').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet, true)));
+  document.querySelectorAll('.sheet .close').forEach(b => b.addEventListener('click', closeSheets));
+  document.querySelectorAll('.sheet .back').forEach(b => b.addEventListener('click', () => openSheet('sheet-more')));
 
-  // Rute
-  $('rt-add').addEventListener('click', () => setAddMode(!addMode));
-  $('addchip-done').addEventListener('click', () => { setAddMode(false); openSheet('sheet-route'); });
+  // Kortet nederst
+  $('card-pick').addEventListener('click', e => {
+    if (e.target.closest('#pick-x')) { setPick(null); return; }
+    const b = e.target.closest('[data-go]');
+    if (b && pick) planTrip(pick, { mode: b.dataset.go, toName: pick.name });
+  });
+  $('trip-x').addEventListener('click', clearTrip);
+  $('rt-nav').addEventListener('click', () => startNav());
+  $('nav-stop').addEventListener('click', stopNav);
+  $('card-done').addEventListener('click', () => { if (unsaved()) { route.done = false; renderRoute(); } else clearTrip(); });
+  $('rt-mode').addEventListener('click', e => setMode(e.target.closest('button')?.dataset.v));
+  $('mr-mode').addEventListener('click', e => { const v = e.target.closest('button')?.dataset.v; if (v) { setMode(v); closeSheets(); } });
+  $('rt-depth').addEventListener('click', e => { // «Finn trygg rute» for en rute du har tegnet
+    if (!e.target.closest('#br-run') || !hasTrip()) return;
+    route.from = { ...route.wps[0] }; route.to = { ...route.wps[route.wps.length - 1] };
+    route.auto = true; trip.key = null; computeTrip();
+  });
+
+  // Om turen
+  $('rt-add').addEventListener('click', () => setAddMode(true));
+  $('addchip-done').addEventListener('click', () => setAddMode(false));
   $('addchip-undo').addEventListener('click', () => {
     if (!route.wps.length) return;
     route.wps.pop();
@@ -3120,10 +3304,6 @@ function bindUi() {
     commitRoute(); updateAddChip(); syncWake();
   });
   $('rt-name').addEventListener('input', e => { route.name = e.target.value; saveRoute(); });
-  $('rt-speed').addEventListener('change', e => {
-    const v = parseFloat(String(e.target.value).replace(',', '.'));
-    if (v > 0) { route.speed = v; saveRoute(); renderRoute(); updateNav(); }
-  });
   const setDeparture = v => { route.departure = v || null; saveRoute(); renderRoute(); scheduleTacks(); if (route.auto) computeTrip(); };
   $('rt-dep').addEventListener('change', e => setDeparture(e.target.value));
   $('rt-best').addEventListener('click', findBestDeparture);
@@ -3132,35 +3312,20 @@ function bindUi() {
     const r = b && bestDep && bestDep.rows[+b.dataset.i];
     if (r) setDeparture(r.now ? null : toLocalInput(new Date(r.t)));
   });
-  $('rt-reroute').addEventListener('click', rerouteFromHere);
+  $('rt-reroute').addEventListener('click', () => { closeSheets(); rerouteFromHere(); });
   $('rt-offline').addEventListener('click', saveCharts);
-  $('rt-nav').addEventListener('click', () => { nav.active ? stopNav() : startNav(); });
   $('rt-drill').addEventListener('click', () => startDrill('tur'));
   $('dr-turn').addEventListener('click', drillTurn);
   $('dr-pause').addEventListener('click', drillPause);
   $('dr-again').addEventListener('click', () => leaveDrill('', true));
   $('dr-quit').addEventListener('click', () => leaveDrill('Øvelsen er avsluttet. Ruten og sporet ditt er som før.'));
-  $('br-run').addEventListener('click', () => {
-    if (route.wps.length < 2) return;
-    route.from = { ...route.wps[0] }; route.to = { ...route.wps[route.wps.length - 1] };
-    route.fromName = route.fromName || 'punkt 1';
-    route.auto = true; trip.key = null; computeTrip();
-  });
   $('rt-land-btn').addEventListener('click', () => {
     if (route.to) planTrip(route.to, { start: route.ashore === 'here' ? 'home' : 'here', name: route.name, toName: route.toName, speed: +route.speed, departure: route.departure });
-  });
-  $('rt-draw').addEventListener('click', () => { cancelTrip(); route = blankRoute(); commitRoute(); setAddMode(true); });
-  $('rt-mode').addEventListener('click', e => {
-    const v = e.target.closest('button')?.dataset.v;
-    if (!v || v === route.mode) return;
-    route.mode = v; saveRoute(); simCache.t = 0;
-    if (route.auto) computeTrip();
-    renderRoute(); scheduleTacks(); updateNav();
   });
   $('rt-pref').addEventListener('click', e => {
     const v = e.target.closest('button')?.dataset.v;
     if (!v || v === route.pref) return;
-    route.pref = v; saveRoute(); applyPref();
+    route.pref = v; saveRoute(); applyPref(!nav.active);
   });
   $('rt-reverse').addEventListener('click', () => {
     route.wps.reverse();
@@ -3186,23 +3351,24 @@ function bindUi() {
     if (i >= 0) saved[i] = entry; else saved.unshift(entry);
     save('routes.v1', saved); saveRoute(); renderRoute(); toast(`«${name}» er lagret`);
   });
-  let newArmed = 0;
-  $('rt-new').addEventListener('click', e => {
-    if (route.wps.length && Date.now() - newArmed > 3000) { newArmed = Date.now(); e.target.textContent = 'Trykk igjen for å tømme'; return; }
-    e.target.textContent = 'Ny tur'; newArmed = 0;
-    route = { ...blankRoute(), mode: route.mode }; nav = { active: false, idx: 1 }; targetLine?.setLatLngs([]);
-    cancelTrip(); $('rt-offline-status').textContent = ''; chartRun++;
-    commitRoute(); syncWake();
+
+  // Lagrede ruter
+  let drawArmed = 0;
+  $('rt-draw').addEventListener('click', () => {
+    if (unsaved() && Date.now() - drawArmed > 4000) { drawArmed = Date.now(); toast('Ruten i kartet er ikke lagret. Trykk igjen for å tegne en ny.', 4000); return; }
+    drawArmed = 0; cancelTrip();
+    if (nav.active) stopNav();
+    route = { ...blankRoute(), mode: route.mode }; commitRoute(); setAddMode(true);
   });
   $('rt-saved').addEventListener('click', e => {
     const saved = load('routes.v1', []);
     if (e.target.dataset.load != null) {
       const r = saved[+e.target.dataset.load];
+      cancelTrip(); setPick(null);
       route = { ...blankRoute(), name: r.name, wps: r.wps.map(w => ({ ...w })), speed: r.speed ?? settings.sailSpeed, mode: r.mode || 'sail' };
-      cancelTrip();
       nav = { active: false, idx: 1 }; targetLine?.setLatLngs([]);
-      commitRoute();
-      fitRoute();
+      closeSheets(); commitRoute(); syncWake();
+      fitLater = true; fitRoute();
     } else if (e.target.dataset.del != null) {
       const b = e.target;
       if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Bekreft'; return; }
@@ -3210,13 +3376,12 @@ function bindUi() {
     }
   });
 
-  // Navigasjonsknapper i instrumentlinja
-  $('instr').addEventListener('click', e => {
+  $('navbtns').addEventListener('click', e => {
     if (e.target.id === 'nav-next' && nav.idx < route.wps.length - 1) { nav.idx++; commitRoute(); }
     if (e.target.id === 'nav-prev' && nav.idx > 0) { nav.idx--; commitRoute(); }
   });
 
-  // Kart-ark
+  // Kartet
   $('base-choices').innerHTML += BASES.map(b => `<label><input type="radio" name="base" value="${b.id}"> ${b.name}</label>`).join('');
   document.querySelectorAll('#base-choices input').forEach(i => {
     i.checked = i.value === load('base.v1', 'sjokart');
@@ -3229,12 +3394,9 @@ function bindUi() {
   });
   $('set-seamarks').checked = settings.seamarks;
   $('set-seamarks').addEventListener('change', e => { settings.seamarks = e.target.checked; saveSettings(settings); refreshSeamarks(); });
-  $('set-tacks').checked = settings.showTacks;
-  $('set-tacks').addEventListener('change', e => { settings.showTacks = e.target.checked; saveSettings(settings); updateTacks(); });
   $('set-shoal').checked = settings.shoalWarn;
   $('set-shoal').addEventListener('change', e => { settings.shoalWarn = e.target.checked; saveSettings(settings); ahead.t = 0; ahead.res = null; updateNav(); });
   $('go-home').addEventListener('click', () => { setFollow(false); map.setView([settings.home.lat, settings.home.lng], settings.home.zoom || 13); closeSheets(); });
-  $('open-school').addEventListener('click', () => openSchool('merker'));
   let clearArmed = 0;
   $('clear-track').addEventListener('click', e => {
     if (inDrill()) return;
@@ -3251,12 +3413,13 @@ function bindUi() {
 applyTheme();
 initMap();
 trackLine = L.polyline(trackSegments(), { color: getTrackColour(), weight: 3, opacity: 0.75, interactive: false }).addTo(map);
+// Turen var ferdig sist appen var i bruk: begynn med et tomt kart (en rute du har tegnet uten å lagre den, blir liggende)
+if (route.done) { if (unsaved()) route.done = false; else route = { ...blankRoute(), mode: route.mode }; saveRoute(); }
 drawRoute();
 bindUi();
 bindSettings();
 initWxControl();
 bindWx();
-renderInstruments(null);
 updateNav();
 drawWx();
 startGps();
@@ -3297,7 +3460,7 @@ if (navigator.storage && navigator.storage.persist) {
 // Appen startes fra lageret på enheten. En ny versjon hentes i bakgrunnen og tas i bruk ved å laste inn på nytt:
 // straks hvis det ikke forstyrrer, ellers neste gang appen kommer fram (aldri midt i navigasjon eller MOB).
 let updateWaiting = false;
-const busyNow = () => !!(nav.active || mob || openId || addMode || trip.busy || drill);
+const busyNow = () => !!(nav.active || mob || openId || addMode || pick || trip.busy || drill);
 function applyUpdate() {
   let last = 0;
   try { last = +sessionStorage.getItem('seilnav.reloaded') || 0; } catch { /* privat modus */ }
