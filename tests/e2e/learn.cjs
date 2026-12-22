@@ -107,10 +107,10 @@ const wait = async (app, sel, re, max = 12000) => { for (let t = 0; t < max; t +
     }
   };
   await round(2);
-  check('én feil: runden er ikke bestått', /8 av 9 riktige/.test(await text(page, '#way-say')) && !(await page.isVisible('[data-part=vikeplikt] .tick')), await text(page, '#way-say'));
+  check('én feil: runden er ikke bestått', new RegExp(`${WAYS.length - 1} av ${WAYS.length} riktige`).test(await text(page, '#way-say')) && !(await page.isVisible('[data-part=vikeplikt] .tick')), await text(page, '#way-say'));
   await page.click('#way-next');
   await round(-1);
-  check('alle riktige: øvelsen er løst, og alt er krysset av', /9 av 9/.test(await text(page, '#way-say')) && /7 av 7 øvelser løst/.test(await text(page, '#school-score')), await text(page, '#school-score'));
+  check('alle riktige: øvelsen er løst, og alt er krysset av', new RegExp(`${WAYS.length} av ${WAYS.length}`).test(await text(page, '#way-say')) && /7 av 7 øvelser løst/.test(await text(page, '#school-score')), await text(page, '#school-score'));
 
   await page.reload(); await page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'));
   await page.click('#btn-school'); await tick(app, 200);

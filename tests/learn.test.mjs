@@ -91,7 +91,7 @@ test('i mye vind sier rådet «slå» der båten ellers ville jibbet', () => {
   const calm = headline(at(6)), hard = headline(at(12));
   assert.match(calm.main, /^Jibb nå – styr /);
   assert.match(hard.main, /^Slå nå – styr /);
-  assert.match(hard.sub, /for mye vind til å jibbe/);
+  assert.match(hard.sub, /ikke jibb – sving mot vinden/);
   assert.equal(calm.turn, 'jibbe');
   assert.deepEqual([calm.turnTo, calm.side], [hard.turnTo, hard.side], 'kursen er den samme');
 });
@@ -113,7 +113,8 @@ test('trimråd: riktig side, og advarsel mot jibb når vinden er bakfra', () => 
   assert.match(trimText(45, 'stb'), /stramt inn.*mer til babord/);
   assert.match(trimText(90, 'stb'), /halvveis ut på babord side/);
   assert.match(trimText(90, 'port'), /på styrbord side/);
-  assert.match(trimText(170, 'port'), /Ikke styr mer til styrbord/);
+  assert.match(trimText(160, 'port'), /Ikke styr mer til styrbord/);
+  assert.match(trimText(176, 'port'), /på styrbord side.*hold alle unna.*bommen kan slå over/);
 });
 
 test('rev: ett fra 8 m/s, to fra 11, tre fra 14 – og ved kraftige kast', () => {
@@ -130,10 +131,13 @@ test('manøversteg: riktig side, korte linjer, og rundt mot vinden i mye vind', 
   assert.equal(turnSide('slå', 'stb', { ms: 6 }), 'port');
   assert.equal(turnSide('jibbe', 'stb', { ms: 6 }), 'stb');
   assert.equal(turnSide('jibbe', 'stb', { ms: 12 }), 'port');
-  assert.match(nowSteps('slå', 'stb', 312, { ms: 6 })[0], /til babord/);
+  assert.match(nowSteps('slå', 'stb', 312, { ms: 6 })[0], /Fritt til babord\?.*Vi slår/);
   assert.match(nowSteps('slå', 'stb', 312, { ms: 6 })[1], /slipp styrbord skjøte/);
   assert.match(nowSteps('slå', 'stb', 312, { ms: 6 })[2], /Hal inn babord skjøte/);
-  assert.match(nowSteps('jibbe', 'port', 200, { ms: 6 })[0], /Vi jibber.*til babord/);
+  // Rådet kan komme uten «gjør klar» først: skjøtet må inn før båten svinger, og det må være fritt der den skal
+  assert.match(nowSteps('jibbe', 'port', 200, { ms: 6 })[0], /Fritt til babord\? Hal inn storskjøtet/);
+  assert.match(nowSteps('jibbe', 'port', 200, { ms: 6 })[1], /Vi jibber.*til babord/);
+  assert.match(nowSteps('jibbe', 'port', 200, { ms: 12 })[0], /Fritt til styrbord\?.*opp mot vinden/);
   assert.match(prepSteps('jibbe', 'port', { ms: 12 })[0], /For mye vind til å jibbe/);
   for (const turn of ['slå', 'jibbe']) for (const side of ['stb', 'port']) for (const ms of [6, 12]) {
     const all = [...prepSteps(turn, side, { ms }), ...nowSteps(turn, side, 312, { ms })];
@@ -186,6 +190,7 @@ test('vikeplikt i forklaringen: babord halse viker for styrbord', () => {
   assert.match(rightOfWay('port'), /viker for seilbåter som har den inn fra styrbord/);
   assert.match(rightOfWay('stb'), /skal vike for deg/);
   assert.match(rightOfWay(null), /med motor i gang er du motorbåt/);
+  for (const s of ['port', 'stb', null]) assert.match(rightOfWay(s), /Hold av veien for ferger og nyttetrafikk i trange farvann\.$/);
 });
 
 // ---------- Vinden slik båten seiler ----------
@@ -203,9 +208,18 @@ test('vinden ut fra kursene på bidevind: feil i varselet, eller lav seiling?', 
   // Lavt på begge: vinden er som varslet, men båten seiles for lavt
   g = guessWind(0, at('port', 12, true, 10), at('stb', 348, true, 2));
   near(angleDiff(0, g.dir), 0, 0.01); near(g.wide, 12, 0.01);
-  // Høyere enn båten kan med vinden det regnes med: da er det vinden, også med bare én baug
+  // Høyere enn båten kan med vinden det regnes med: vinden er en annen, eller båten går for motor. Én baug kan ikke avgjøre det
   g = guessWind(350, at('stb', 5, true));
-  assert.deepEqual([g.dir, g.low, g.sure], [5, false, true]);
+  assert.deepEqual([g.dir, g.low, g.sure], [5, false, false]);
+  g = guessWind(350, at('stb', 5, true, 10), at('port', 7, true, 2));
+  assert.deepEqual([g.dir, g.sure], [6, true], 'når også den andre baugen sier det samme, er det vinden');
+  // For motor rett mot vinden, med en ordentlig baug fra før: så tett kan ikke to bauger ligge under seil
+  g = guessWind(0, at('stb', 48, true, 10), at('port', 0, false, 2));
+  assert.deepEqual([g.dir, g.sure], [48, false]);
+  // … og når seilene er oppe igjen, teller ikke det som ble målt for motor
+  assert.equal(guessWind(0, at('port', 0, false, 10), at('stb', 48, true, 2)).dir, null);
+  g = guessWind(0, at('port', 10, true, 10), at('stb', 48, true, 2));
+  assert.deepEqual([g.dir, g.sure], [10, false]);
   // En baug fra i sted, eller fra et annet sund, teller ikke
   assert.equal(guessWind(0, at('port', 20, true, 60), at('stb', 0, false, 2)).sure, false);
   assert.equal(guessWind(0, at('port', 20, true, 10), at('stb', 0, false, 2, 59.9)).sure, false);
@@ -294,7 +308,7 @@ test('kryss til merket: slå på laylinen og nå fram – uten slag går båten 
 /** Regnet ut fra reglene, uavhengig av fasiten i øvelsen. */
 function mustGive(you, o) {
   const relTo = (a, b) => angleDiff(a.h, Math.atan2(b.x - a.x, -(b.y - a.y)) / RAD); // peilingen fra a til b, regnet fra baugen til a
-  if (o.ship) return true;                                            // regel 9: skip i trang lei
+  if (o.ship) return true;                                            // regel 9 og 44: skip og ferger i trange farvann
   if (Math.abs(relTo(o, you)) > 112.5) return true;                   // regel 13: du kommer bakfra
   if (Math.abs(relTo(you, o)) > 112.5) return false;
   if (!you.motor !== !o.motor) return !!you.motor;                    // regel 18

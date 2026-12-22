@@ -54,12 +54,28 @@ function steerFor(course, bs, cur) {
   return best && best.err < 2 ? { heading: best.heading, cog: dirOf(best.g), sog: len(best.g), vmc: best.vmc } : null;
 }
 
+// Med vinden nesten rett bakfra kan bommen slå over av seg selv. Rådet holder derfor vinden litt inn fra siden: ligger
+// punktet rett unna vinden, seiler båten på skrå og jibber underveis. Det går omtrent like fort (se polar.js).
+//  MAX   så langt bakfra kan vinden komme på en baug
+//  START rett kurs velges når vinden ikke er lenger bakfra enn dette (ellers blir den andre baugen bare en stubb)
+//  HOLD  … og blir stående til dette, så rådet ikke vipper mellom de to
+export const MAX_TWA = 160;
+export const RUN_LEG_NM = 0.3; // kortere etapper enn dette seiles rett fram likevel: en jibb der gir bare to korte bauger
+const START_TWA = 163, HOLD_TWA = 166;
+const DEAD_AFT = 8; // så nær rett bakfra (grader) kan bommen stå på begge sider: kursen alene sier ikke hvilken halse båten er på
+/** Halsen for en kurs: siden vinden kommer inn fra ('stb' | 'port'). Det er kursen gjennom vannet som teller: med strøm er kursen over grunn en annen. */
+export const tackOf = (cog, windFrom) => (angleDiff(cog, windFrom) > 0 ? 'stb' : 'port');
+/** … og null når vinden kommer så rett bakfra at den ikke kan avgjøres. */
+export const clearTack = (cog, windFrom, margin = DEAD_AFT) => (180 - Math.abs(angleDiff(cog, windFrom)) < margin ? null : tackOf(cog, windFrom));
+
 /**
  * Analyserer beste måte å komme fra `from` til `to`.
- * s = {perf (0–1), motorBelow (m/s), motorSpeed (kn)}
+ * s = {perf (0–1), motorBelow (m/s), motorSpeed (kn), run: for trangt eller kort til å seile på skrå med vinden rett bakfra,
+ *      så da seiles det rett fram likevel, ran: rådet var nettopp «rett bakfra» her (treghet, så teksten ikke vipper på grensen)}
  * currentCog: båtens nåværende kurs over grunn (for å holde seg på samme halse).
+ * tack: halsen båten seiler på ('stb' | 'port', se sailedTack i app.js). Uten den oppdages ikke en jibb ved små kursendringer.
  */
-export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = null) {
+export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = null, tack = null) {
   const btw = bearing(from, to), dist = distanceNm(from, to);
   const u = vec(btw, 1);
   const base = { btw, dist, wind, cur };
@@ -75,8 +91,9 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
 
   // 1) Rett kurs: styrekurs som gir kurs over grunn rett mot målet
   let direct = null;
+  const deepest = s.run ? 180 : prevMode === 'direct' ? HOLD_TWA : prevMode === 'tack' ? MAX_TWA : START_TWA;
   for (const o of opts) {
-    if (Math.abs(angleDiff(o.cog, btw)) > 1 || o.vmc <= 0) continue;
+    if (o.twa > deepest || Math.abs(angleDiff(o.cog, btw)) > 1 || o.vmc <= 0) continue;
     // Best fart mot målet; er to kurser (nesten) like raske, den som ligger nærmest peilingen
     const off = Math.abs(angleDiff(o.cog, btw));
     if (!direct || o.vmc > direct.vmc + 0.05 || (o.vmc > direct.vmc - 0.05 && off < direct.off)) direct = { ...o, off };
@@ -84,8 +101,8 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
 
   // 2) To baug (kryss eller lens med jibber): finn paret som gir høyest effektiv fart mot målet
   let pair = null;
-  const S = opts.filter(o => o.side === 'stb' && o.heading % 2 === 0);
-  const P = opts.filter(o => o.side === 'port' && o.heading % 2 === 0);
+  const S = opts.filter(o => o.side === 'stb' && o.heading % 2 === 0 && o.twa <= MAX_TWA);
+  const P = opts.filter(o => o.side === 'port' && o.heading % 2 === 0 && o.twa <= MAX_TWA);
   for (const a of S) for (const b of P) {
     const det = a.g[0] * b.g[1] - a.g[1] * b.g[0];
     if (Math.abs(det) < 1e-6) continue;
@@ -99,31 +116,35 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
   // Rett kurs foretrekkes når den er omtrent like rask. Litt treghet hindrer at rådet vipper fram og tilbake
   // mellom «rett kurs» og «kryss» når de to er nesten like gode.
   const keep = prevMode === 'tack' ? 1.0 : prevMode === 'direct' ? 0.94 : 0.97;
-  let useDirect = !!direct && (!pair || direct.vmc >= pair.eff * keep);
+  let useDirect = !!direct && ((s.run && direct.twa > 90) || !pair || direct.vmc >= pair.eff * keep);
   // Ved laylinen er «rett kurs» og «siste baug» to navn på det samme, og små utslag i posisjonen ville fått rådet til
   // å vippe mellom dem. Derfor en treghet på to grader: er rådet først «rett kurs», blir det stående til punktet
   // ligger mer enn to grader for høyt (så lenge kan båten knipe for å nå opp). Først da må det krysses igjen.
   if (direct && pair && !useDirect && prevMode === 'direct') {
     const up = direct.twa < 90, w = vec(wind.dir + (up ? 0 : 180), 1);
     let best = null; // baugen som gir mest framdrift rett mot (eller rett unna) vinden, på samme halse
-    for (const o of opts) if (o.side === direct.side && (!best || dot(o.g, w) > dot(best.g, w))) best = o;
+    for (const o of opts) if (o.side === direct.side && o.twa <= MAX_TWA && (!best || dot(o.g, w) > dot(best.g, w))) best = o;
     const free = up ? direct.twa - best.twa : best.twa - direct.twa; // så mange grader ligger punktet fritt for laylinen
     if (free > -2) useDirect = true;
   }
   if (useDirect) {
-    return { ...base, mode: 'direct', heading: direct.heading, cog: direct.cog, sog: direct.sog, bs: direct.bs,
-      twa: direct.twa, side: direct.side, eff: direct.vmc, label: pointOfSail(direct.twa), turn: turnFor(currentCog, direct.cog, wind.dir) };
+    // (Vinden rett bakfra sier ikke hvilken side bommen står på. Da blir den stående der den er.)
+    const side = clearTack(direct.heading, wind.dir) || tack || direct.side;
+    return { ...base, mode: 'direct', run: direct.twa > (s.ran ? HOLD_TWA - 4 : HOLD_TWA), heading: direct.heading, cog: direct.cog, sog: direct.sog, bs: direct.bs,
+      twa: direct.twa, side, eff: direct.vmc, label: pointOfSail(direct.twa), turn: turnFor(currentCog, direct.cog, wind.dir, tack, direct.heading) };
   }
   if (!pair) return { ...base, mode: 'nowind' };
 
   // Hvilken halse først? Bli på den båten allerede seiler på, ellers den med best VMG.
-  // Seiler båten en helt annen vei (mer enn 50° fra begge baug), ligger den ikke på noen av dem.
+  // Seiler båten en helt annen vei (mer enn 50° fra begge baugene), ligger den ikke på noen av dem.
+  // Da starter den likevel på halsen den har, så den slipper en manøver – om ikke land eller kanten av ruten sier noe annet.
   let first = null, onBoard = false;
   if (currentCog != null) {
     const ds = Math.abs(angleDiff(currentCog, pair.stb.cog)), dp = Math.abs(angleDiff(currentCog, pair.port.cog));
-    if (Math.min(ds, dp) <= 50) { first = ds <= dp ? 'stb' : 'port'; onBoard = true; }
+    // Med vinden bakfra ligger de to baugene tett. Halsen avgjør da hvilken båten er på, ikke kursen den holder akkurat nå.
+    if (Math.min(ds, dp) <= 50) { first = tack && pair.stb.twa >= 90 && pair.port.twa >= 90 ? tack : ds <= dp ? 'stb' : 'port'; onBoard = true; }
   }
-  if (!first) first = pair.stb.vmc >= pair.port.vmc ? 'stb' : 'port';
+  if (!first) first = tack || (pair.stb.vmc >= pair.port.vmc ? 'stb' : 'port');
   const A = first === 'stb' ? pair.stb : pair.port;
   const B = first === 'stb' ? pair.port : pair.stb;
   const hoursA = (first === 'stb' ? pair.ta : pair.tb) * dist;
@@ -144,13 +165,17 @@ export function analyze(from, to, wind, cur, s, currentCog = null, prevMode = nu
 /**
  * Må båten gjennom vinden for å komme fra kursen den holder nå til anbefalt kurs?
  * Gir 'slå' (baugen gjennom vinden), 'jibbe' (hekken gjennom vinden) eller null.
+ * tack: halsen båten er på. Med vinden bakfra skal det bare en liten kursendring til før bommen må over.
+ * newHeading: kursen gjennom vannet etter svingen. Med strøm er det den som avgjør hvilken side vinden kommer inn fra.
  */
-export function turnFor(currentCog, newCog, windFrom) {
+export function turnFor(currentCog, newCog, windFrom, tack = null, newHeading = newCog) {
   if (currentCog == null) return null;
-  const d = angleDiff(currentCog, newCog);
-  if (Math.abs(d) < 50) return null;
+  const d = angleDiff(currentCog, newCog), big = Math.abs(d) >= 50;
   const inArc = x => { const k = angleDiff(currentCog, x); return Math.sign(k) === Math.sign(d) && Math.abs(k) <= Math.abs(d); };
-  return inArc(windFrom) ? 'slå' : inArc(windFrom + 180) ? 'jibbe' : null;
+  if (big && inArc(windFrom)) return 'slå';
+  if (big && inArc(windFrom + 180)) return 'jibbe';
+  const to = clearTack(newHeading, windFrom), aft = x => Math.abs(angleDiff(x, windFrom)) > 90;
+  return tack && to && to !== tack && (aft(newHeading) || (big && aft(currentCog))) ? 'jibbe' : null;
 }
 
 /**
@@ -173,7 +198,9 @@ export const hardGybe = w => !!w && (w.ms >= HARD_GYBE.ms || (w.gust ?? 0) >= HA
 export const turnWord = (turn, w) => (turn === 'jibbe' && hardGybe(w) ? 'slå' : turn);
 const imp = (turn, a) => IMPERATIVE[turnWord(turn, a.wind)];
 const imp2 = (turn, a) => imp(turn, a).toLowerCase();
-const tooWindy = (turn, a) => (turn === 'jibbe' && hardGybe(a.wind) ? ' (for mye vind til å jibbe)' : '');
+const tooWindy = (turn, a) => (turn === 'jibbe' && hardGybe(a.wind) ? ' (ikke jibb – sving mot vinden)' : '');
+/** Må båten slå eller jibbe når den kommer til punktet (a.nextTurn, satt av appen)? «Jibb ved punktet om ca. 1 min» */
+const atPoint = a => `${imp(a.nextTurn.turn, a)} ved punktet om ${a.nextTurn.under ? 'under 1 min' : 'ca. 1 min'}`;
 /**
  * Kursen rådet viser, er kurs over grunn – den samme som GPS-en måler («Kurs (COG)»). Da kan den som styrer, se om
  * båten holder den. Styrekursen gjennom vannet (o.heading) avviker med strøm og avdrift, og står i forklaringen.
@@ -237,8 +264,10 @@ export function tackDue(a) {
  * Er det som gjenstår på den andre baugen så kort at denne baugen i praksis går inn til punktet? Under 15 sekunder, eller
  * (ved målet) kortere enn ankomstradien (a.reach). Har rådet først sagt «siste baug» (a.lastSaid), er grensene litt
  * romsligere: ellers vipper teksten når GPS-posisjonen flytter seg et par meter.
+ * Med vinden bakfra er det bare ca. 40° mellom baugene. Et punkt underveis passeres da nær nok uten en jibb for under
+ * trekvart minutt på den andre baugen (og kanskje en jibb tilbake igjen like etterpå).
  */
-const lastStub = a => a.hoursB * 3600 < (a.lastSaid ? 24 : 15) || (a.reach > 0 && a.other.sog * a.hoursB < a.reach * (a.lastSaid ? 1.25 : 1));
+const lastStub = a => a.hoursB * 3600 < (a.lastSaid ? 24 : 15) * (a.maneuver === 'jibbe' && !a.reach ? 3 : 1) || (a.reach > 0 && a.other.sog * a.hoursB < a.reach * (a.lastSaid ? 1.25 : 1));
 
 /** Rådet krever en sving gjennom vinden: hvilken manøver ('slå' | 'jibbe'), ny kurs og halsen båten kommer på. o = det båten skal over på. */
 const turnOf = (turn, o) => (turn ? { turnTo: crsOf(o), turn, side: o.side } : { turnTo: null });
@@ -251,9 +280,9 @@ export function headline(a) {
   if (a.mode === 'nowind') return { main: 'Ingen vinddata', sub: a.wxFailed ? 'Fikk ikke varsel – prøver igjen. Velg Motor, eller juster vinden selv under «Hvorfor?».' : 'Henter varsel …' };
   // Nær målet, med grunt vann eller land på siste stykket: da er det sjøkartet som gjelder
   if (a.approach) return { main: 'Nær målet – seil etter sjøkartet', tag: a.mode === 'motor' ? 'motor' : '', sub: `Målet ligger ${fmtNm(a.dist)} unna, peiling ${fmtDeg(a.btw)}. Siste stykket er grunt eller nær land i dybdedataene.` };
-  // For trangt til å krysse (land eller grunt nær på begge baug), men veien tilbake til rutelinjen er fri og kan seiles rett
+  // For trangt til å krysse (land eller grunt nær på begge baugene), men veien tilbake til rutelinjen er fri og kan seiles rett
   const backOut = () => ({ main: `${a.back.turn ? `${imp(a.back.turn, a)} nå – styr` : 'Styr'} ${crs(a.back)}`, tag: `${a.back.label}, ${sideName(a.back.side)}`,
-    sub: 'Tilbake mot rutelinjen – grunt eller land nær på begge baug', urgent: true, ...turnOf(a.back.turn, a.back) });
+    sub: 'Tilbake mot rutelinjen – grunt eller land nær på begge baugene', urgent: true, ...turnOf(a.back.turn, a.back) });
   if (a.cornered && a.back && a.mode !== 'motor') return backOut();
   // Rett kurs mot punktet går over grunt vann eller land (båten er kommet ut av rutelinjen): tilbake til linjen, som er sjekket
   if ((a.mode === 'motor' || a.mode === 'direct') && a.blocked && !a.turn) {
@@ -265,7 +294,7 @@ export function headline(a) {
   }
   if (a.mode === 'motor') return { main: `Styr ${crs(a)}`, tag: 'motor', sub: nudge(a) || `${a.wind && a.wind.ms < 3 ? `Lite vind (${f1(a.wind.ms)} m/s) · ` : ''}${f1((a.track || a).sog)} kn over grunn${lineText(a) ? ` · ${lineText(a)}` : ''}` };
   const tight = () => ({ main: 'Trangt – seil etter sjøkartet', urgent: true,
-    sub: `Grunt eller land nær på begge baug. ${a.lineShut ? 'Veien tilbake til rutelinjen er også stengt – lag en ny rute herfra.'
+    sub: `Grunt eller land nær på begge baugene. ${a.lineShut ? 'Veien tilbake til rutelinjen er også stengt – lag en ny rute herfra.'
       : `${a.escape != null && a.offLine !== false ? `Rutelinjen peiler ${fmtDeg(a.escape)}` : `Følg rutelinjen, ${fmtDeg(a.btw)}`}. Vurder motor.`}` });
   if (a.mode === 'direct') {
     if (a.turn && a.cornered) return tight();
@@ -279,12 +308,16 @@ export function headline(a) {
     if (a.lastBoard && !a.track) {
       const h = a.dist / Math.max(1, a.sog), secs = h * 3600;
       return { main: `Styr ${crs(a)}`, tag: sideName(a.side), soon: secs < 90, plain: true,
-        sub: `Siste baug – ved punktet om ${secs < 50 || a.under ? 'under 1 min' : `ca. ${fmtDuration(h)}`}` };
+        sub: `Siste baug – ${a.nextTurn ? low(atPoint(a)) : `ved punktet om ${secs < 50 || a.under ? 'under 1 min' : `ca. ${fmtDuration(h)}`}`}` };
     }
-    return { main: `Styr ${crs(a)}`, tag: `${t.label}, ${sideName(t.side)}`, sub: nudge(a) || `Ventet fart ${f1(t.sog)} kn${lineText(a) ? ` · ${lineText(a)}` : ''}`, plain: true };
+    return { main: `Styr ${crs(a)}`, tag: `${t.label}, ${sideName(t.side)}`, soon: !!a.nextTurn, plain: true,
+      sub: nudge(a) || (a.nextTurn ? atPoint(a) : a.run ? 'Vinden er nesten rett bakfra – hold alle unna bommen'
+        : `Ventet fart ${f1(t.sog)} kn${lineText(a) ? ` · ${lineText(a)}` : ''}`) };
   }
   if (a.shoalHere) return { main: 'Grunt her i dybdedataene', sub: 'Seil etter sjøkartet. Råd om kurs og slag kommer når båten er på dypere vann.' };
   if (a.cornered) return tight();
+  // Den første baugen ligger på den andre halsen (se applyAhead): båten må gjennom vinden for å komme i gang
+  if (a.start) return { main: `${imp(a.start, a)} nå – styr ${crs(a)}`, tag: sideName(a.side), sub: `Første baug${tooWindy(a.start, a) || ' mot punktet'}`, urgent: true, ...turnOf(a.start, a) };
   const h = boardHours(a), end = boardEnd(a), land = end === 'land', secs = h * 3600;
   // På laylinen (eller ved kanten av korridoren), men neste baug går rett i grunt vann eller land herfra: fortsett til den er fri
   if (a.hold && !land) return { main: `Styr ${crs(a)}`, tag: sideName(a.side), stay: crsOf(a), sub: 'Neste baug er stengt av grunt vann eller land her – fortsett til det er fritt' };
@@ -301,10 +334,10 @@ export function headline(a) {
   }
   const when = secs < 50 || a.under ? 'under 1 min' : `ca. ${fmtDuration(h)}`;
   return { main: `Styr ${crs(a)}`, tag: sideName(a.side), soon: secs < 90, plain: true, last: lastBoard,
-    sub: `${lastBoard ? `Siste baug – ved punktet om ${when}` : `${imp(a.maneuver, a)} om ${when}${land ? (a.pocket === 'lay' ? ' (land i veien senere)' : a.pocket || a.tightSaid ? ' (trangt forut)' : ' (grunt forut)') : ''}`}` };
+    sub: `${lastBoard ? `Siste baug – ${a.nextTurn ? low(atPoint(a)) : `ved punktet om ${when}`}` : `${imp(a.maneuver, a)} om ${when}${land ? (a.pocket === 'lay' ? ' (land i veien senere)' : a.pocket || a.tightSaid ? ' (trangt forut)' : ' (grunt forut)') : ''}`}` };
 }
 export const NOW_LAY_S = 20, NOW_LAND_S = 35, NOW_EXIT_S = 6;
-const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1), low = s => s.charAt(0).toLowerCase() + s.slice(1);
 
 const HARD_WHY = `I så mye vind (fra ca. ${HARD_GYBE.ms} m/s, eller kast på ${HARD_GYBE.gust}) slår bommen hardt over i en jibb. Det er tryggere å gå rundt den andre veien: opp mot vinden, slå, og fall av på den nye halsen.`;
 /** Forklaring i hele setninger. */
@@ -347,18 +380,19 @@ export function explain(a, s, opts = {}) {
   }
   if (a.mode === 'direct') {
     out.push(`Rett kurs mot målet er ${fmtDeg(a.btw)}. Det gir ${Math.round(trueTwa)}° til vinden – ${a.label} på ${sideName(a.side)}. Du kan seile rett dit.`);
-    if (a.cornered && a.back) { out.push(`Her er det grunt vann eller land nær på begge baug. Veien tilbake til rutelinjen (${fmtNm(a.back.nm)} unna) er fri og kan seiles rett – styr ${crs(a.back)}. Ruten er sjekket mot grunner langs linjen.`); return out; }
+    if (a.cornered && a.back) { out.push(`Her er det grunt vann eller land nær på begge baugene. Veien tilbake til rutelinjen (${fmtNm(a.back.nm)} unna) er fri og kan seiles rett – styr ${crs(a.back)}. Ruten er sjekket mot grunner langs linjen.`); return out; }
     if (a.blocked && !a.turn) { blockedWhy(); return out; }
-    if (a.turn && a.shut === true) out.push(`Du ligger på motsatt baug nå, men det er grunt vann eller land i veien for å ${a.turn} mot punktet akkurat her. Fortsett til det er fritt${a.cornered ? ' – men kursen du holder går også mot grunt vann, så her er det sjøkartet som gjelder' : ''}.`);
-    else if (a.turn) out.push(`Du ligger på motsatt baug nå. ${imp(a.turn, a)}, så peker du rett mot punktet.${a.turn === 'jibbe' && hardGybe(w) ? ` ${HARD_WHY}` : ''}`);
+    if (a.turn && a.shut === true) out.push(`Du ligger på motsatt halse nå, men det er grunt vann eller land i veien for å ${turnWord(a.turn, w)} mot punktet akkurat her. Fortsett til det er fritt${a.cornered ? ' – men kursen du holder går også mot grunt vann, så her er det sjøkartet som gjelder' : ''}.`);
+    else if (a.turn) out.push(`Du ligger på motsatt halse nå. ${imp(a.turn, a)}, så peker du rett mot punktet.${a.turn === 'jibbe' && hardGybe(w) ? ` ${HARD_WHY}` : ''}`);
+    if (a.run) out.push('Med vinden nesten rett bakfra kan bommen slå over av seg selv. Vanligvis er det tryggere å seile på skrå, men her er det for trangt eller for kort til det. Styr jevnt, og hold alle unna bommen. Et tau fra bommen til fordekket (preventer) hjelper. Eller ta inn storseilet og seil på genoaen, eller bruk motor.');
     setNote();
     out.push(`Beregnet fart: ${f1(a.bs)} kn gjennom vannet, ${f1(a.eff)} kn mot målet.`);
     return out;
   }
   if (a.mode === 'tack') {
     if (a.maneuver === 'slå') out.push(`Rett kurs mot målet (${fmtDeg(a.btw)}) er bare ${Math.round(trueTwa)}° fra vinden – for høyt til å seile. Du må krysse.`);
-    else if (a.maneuver === 'jibbe') out.push(`Rett kurs (${fmtDeg(a.btw)}) er nesten rett unna vinden (${Math.round(trueTwa)}°). Det går raskere å seile på skrå med ca. ${Math.round(a.twa)}° til vinden og jibbe.`);
-    else out.push(`Den raskeste veien mot målet er å seile på to baug.`);
+    else if (a.maneuver === 'jibbe') out.push(`Rett kurs (${fmtDeg(a.btw)}) er nesten rett unna vinden (${Math.round(trueTwa)}°). Da kan bommen slå over av seg selv. Det er tryggere, og omtrent like raskt, å seile på skrå med ca. ${Math.round(a.twa)}° til vinden og ${turnWord('jibbe', w)} underveis.`);
+    else out.push(`Den raskeste veien mot målet er å seile på to bauger.`);
     if (a.maneuver === 'jibbe' && hardGybe(w)) out.push(HARD_WHY);
     const row = (o, name) => {
       const curHelp = a.cur && a.cur.kn >= 0.1 ? dot(vec(a.cur.to, a.cur.kn), vec(o.cog, 1)) : 0;
@@ -376,13 +410,13 @@ export function explain(a, s, opts = {}) {
     else if (a.hold && end === 'edge') out.push(`Du er ved kanten av korridoren jeg holder krysset innenfor, men neste baug går rett i grunt vann eller land herfra. Fortsett på ${sideName(a.side)} til den er fri.`);
     else if (end === 'edge' && !a.cornered) out.push(`Jeg holder krysset innenfor ca. ${fmtNm(a.edgeW)} fra rutelinjen – det er ruten som er sjekket mot grunner, og sikksakken i kartet følger samme korridor. Du når kanten om ca. ${fmtDuration(a.edgeHours)}: ${imp2(a.maneuver, a)} der. Laylinen ligger lenger unna (ca. ${fmtDuration(a.hoursA)}).`);
     else if (a.hold && boardHours(a) >= a.hoursA) out.push(`Baugen mot punktet går rett i grunt vann eller land, både herfra og fra laylinen. Fortsett på ${sideName(a.side)} til den er fri – da blir det ett slag i stedet for flere korte.`);
-    else if (a.cornered && a.back) out.push(`Her er det for trangt til å krysse med sikker avstand: begge baug ender i grunt vann eller land etter kort tid. Veien tilbake til rutelinjen (${fmtNm(a.back.nm)} unna) er fri og kan seiles rett – styr ${crs(a.back)}. Ruten er sjekket mot grunner langs linjen.`);
-    else if (a.cornered) out.push(`Her er det for trangt til å krysse med sikker avstand: begge baug ender i grunt vann eller land etter kort tid. ${a.lineShut ? 'Veien tilbake til rutelinjen går også over grunt vann eller land – lag en ny rute herfra («Ny rute herfra»), eller seil etter sjøkartet.'
+    else if (a.cornered && a.back) out.push(`Her er det for trangt til å krysse med sikker avstand: begge baugene ender i grunt vann eller land etter kort tid. Veien tilbake til rutelinjen (${fmtNm(a.back.nm)} unna) er fri og kan seiles rett – styr ${crs(a.back)}. Ruten er sjekket mot grunner langs linjen.`);
+    else if (a.cornered) out.push(`Her er det for trangt til å krysse med sikker avstand: begge baugene ender i grunt vann eller land etter kort tid. ${a.lineShut ? 'Veien tilbake til rutelinjen går også over grunt vann eller land – lag en ny rute herfra («Ny rute herfra»), eller seil etter sjøkartet.'
       : `Seil etter sjøkartet og hold deg nær rutelinjen${a.escape != null ? ` (peiler ${fmtDeg(a.escape)})` : ''}, eller bruk motor til det åpner seg.`}`);
-    else if (a.pocket === 'lay' && boardHours(a) < a.hoursA) out.push(`Seiler du helt til laylinen, går neste baug rett i grunt vann eller land. Derfor bør du ${a.maneuver} om ca. ${fmtDuration(a.landHours)}, mens neste baug er fri. Det gir ikke flere slag – bare en annen rekkefølge.`);
-    else if (a.pocket && boardHours(a) < a.hoursA) out.push(`Fortsetter du helt inn på denne baugen, blir det for trangt til å slå ut igjen – det er grunt eller land også på neste baug. Derfor bør du ${a.maneuver} om ca. ${fmtDuration(a.landHours)}, mens neste baug er fri.`);
-    else if (boardHours(a) < a.hoursA) out.push(`På denne baugen kommer du til grunt vann eller land om ca. ${fmtDuration(a.landHours)}${a.landNm != null ? ` (${f1(a.landNm)} nm)` : ''}. ${IMPERATIVE[a.maneuver]} før det. Laylinen ligger lenger unna (ca. ${fmtDuration(a.hoursA)}), så det blir flere slag.`);
-    else out.push(`Med ett ${turnWord(a.maneuver, a.wind) === 'slå' ? 'slag' : 'jibb'}: ${sideName(a.side)} i ca. ${fmtDuration(a.hoursA)}, så ${sideName(a.other.side)} i ca. ${fmtDuration(a.hoursB)}. Når målet peiler ${fmtDeg(a.other.cog)}, er du på laylinen og bør ${a.maneuver}.`);
+    else if (a.pocket === 'lay' && boardHours(a) < a.hoursA) out.push(`Seiler du helt til laylinen, går neste baug rett i grunt vann eller land. Derfor bør du ${turnWord(a.maneuver, w)} om ca. ${fmtDuration(a.landHours)}, mens neste baug er fri. Det gir ikke flere slag – bare en annen rekkefølge.`);
+    else if (a.pocket && boardHours(a) < a.hoursA) out.push(`Fortsetter du helt inn på denne baugen, blir det for trangt til å snu ut igjen – det er grunt eller land også på neste baug. Derfor bør du ${turnWord(a.maneuver, w)} om ca. ${fmtDuration(a.landHours)}, mens neste baug er fri.`);
+    else if (boardHours(a) < a.hoursA) out.push(`På denne baugen kommer du til grunt vann eller land om ca. ${fmtDuration(a.landHours)}${a.landNm != null ? ` (${f1(a.landNm)} nm)` : ''}. ${imp(a.maneuver, a)} før det. Laylinen ligger lenger unna (ca. ${fmtDuration(a.hoursA)}), så det blir flere ${turnWord(a.maneuver, w) === 'jibbe' ? 'jibber' : 'slag'}.`);
+    else out.push(`Med ${turnWord(a.maneuver, w) === 'jibbe' ? 'én jibb' : 'ett slag'}: ${sideName(a.side)} i ca. ${fmtDuration(a.hoursA)}, så ${sideName(a.other.side)} i ca. ${fmtDuration(a.hoursB)}. Når målet peiler ${fmtDeg(a.other.cog)}, er du på laylinen og bør ${turnWord(a.maneuver, w)}.`);
     out.push(`Effektiv fart mot målet: ${f1(a.eff)} kn.`);
   }
   return out;
@@ -393,11 +427,11 @@ export function explain(a, s, opts = {}) {
  * sample(lat, lng, t) → {wind, cur} (begge kan være null)
  * Returnerer [{hours, eta, label, wind, weather: bool}]
  */
-export function simulateRoute(wps, start, s, sample, segNm = 1) {
+export function simulateRoute(wps, start, cfg, sample, segNm = 1) {
   const legs = [];
   let t = start;
   for (let i = 1; i < wps.length; i++) {
-    const a = wps[i - 1], b = wps[i];
+    const a = wps[i - 1], b = wps[i], s = distanceNm(a, b) < RUN_LEG_NM ? { ...cfg, run: true } : cfg;
     const d = distanceNm(a, b);
     const n = Math.max(1, Math.ceil(d / segNm));
     let hours = 0, label = null, weather = true, legWind = null;

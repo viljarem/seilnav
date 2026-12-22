@@ -176,7 +176,7 @@ const PARTS = {
     check('posisjonen til telefonen flytter ikke den simulerte båten', /^ØVELSE/.test((await state(page)).clock));
     await real(6, 10);
     let s = await state(page);
-    check('kjører du ut med øvelsen på, stopper den og sier fra', s.pause === 'Fortsett' && /Telefonen er på farten\. Avslutt øvelsen/.test((await view(page)).toast), (await view(page)).toast);
+    check('kjører du ut med øvelsen på, stopper den og sier fra', s.pause === 'Fortsett' && /Telefonen er på farten\. Skal du seile, trykk «Avslutt»/.test(s.text), s.text);
     // MOB er alltid den virkelige posisjonen
     const at = { ...p };
     await page.click('.mobbtn'); await reloaded(page); await tick(app, 600);
@@ -184,6 +184,38 @@ const PARTS = {
     check('MOB avslutter øvelsen og merker stedet telefonen er', !(await state(page)).on && mob && Math.abs(mob.lat - at.lat) < 1e-4 && Math.abs(mob.lng - at.lng) < 1e-4 && await page.isVisible('#mobbar'), JSON.stringify(mob));
     await app.gps(at.lat + 0.002, at.lng, { kn: 5, cog: 0 }); await tick(app, 1000);
     check('… og viser veien tilbake når posisjonen kommer', /180°/.test(await text(page, '#mobbar')), await text(page, '#mobbar'));
+    await done(app, true);
+
+    // Glemt øvelse: båten kaster loss med øvelsen på, og ingen ser på telefonen
+    app = await open({ clock: true, view: VIEW, storage: MINE }); ({ page } = app); p = { ...HOME };
+    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await started(app);
+    await real(6, 10);
+    check('øvelsen står stille mens båten går', (await state(page)).pause === 'Fortsett');
+    let secs = 10;
+    for (; secs < 90 && await page.evaluate(() => document.documentElement.classList.contains('drill')).catch(() => false); secs++) await real(6, 1).catch(() => {});
+    await reloaded(page); await tick(app, 600);
+    s = await state(page);
+    check('etter et halvt minutt avsluttes den av seg selv, og kartet viser båten igjen', !s.on && secs >= 35 && secs <= 50 && /så øvelsen er avsluttet/.test((await view(page)).toast), `${secs} s · ${(await view(page)).toast}`);
+    check('… og ruten din er der', JSON.parse((await stored(page))['route.current.v1']).name === 'Min tur');
+    await done(app, true);
+
+    // Som passasjer kan du øve videre
+    app = await open({ clock: true, view: VIEW }); ({ page } = app); p = { ...HOME };
+    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await started(app);
+    await real(6, 10); await page.click('#dr-pause'); await real(6, 60);
+    s = await state(page);
+    check('«Fortsett»: øvelsen går videre selv om telefonen er på farten', s.on && s.pause === 'Pause' && !/på farten/.test(s.text), s.text);
+    await done(app, true);
+
+    // MOB mens øvelsen gjøres klar: da er det MOB som gjelder
+    app = await open({ clock: true, view: VIEW }); ({ page } = app); p = { ...HOME };
+    await app.ctx.route('**/data/depth/**', async r => { await new Promise(ok => setTimeout(ok, 1200)); await r.continue().catch(() => {}); });
+    await real(0, 3);
+    await page.click('#btn-school'); await tick(app, 200); await page.click('[data-drill]'); await tick(app, 200);
+    const during = (await view(page)).toast;
+    await page.evaluate(() => document.querySelector('.mobbtn').click());
+    for (let i = 0; i < 12; i++) { await app.page.waitForTimeout(500); await real(0, 1); }
+    check('MOB mens øvelsen gjøres klar: øvelsen starter ikke, og MOB står', /Gjør klar øvelsen/.test(during) && !(await state(page)).on && await page.isVisible('#mobbar'), `${during} · ${await text(page, '#mobbar')}`);
     await done(app, true);
 
     // Uten posisjon fra telefonen

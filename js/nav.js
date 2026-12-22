@@ -28,6 +28,13 @@ export function angleDiff(a, b) {
   return ((b - a + 540) % 360) - 180;
 }
 
+/** Kursen gjennom vannet: kursen og farten over grunn uten det strømmen flytter båten. cur = { to: dit strømmen går, kn } eller null. */
+export function waterCourse(cog, sog, cur) {
+  if (!cur || !cur.kn || !(sog > 0)) return cog;
+  const k = Math.PI / 180, e = sog * Math.sin(cog * k) - cur.kn * Math.sin(cur.to * k), n = sog * Math.cos(cog * k) - cur.kn * Math.cos(cur.to * k);
+  return Math.hypot(e, n) < 0.5 ? cog : norm360(Math.atan2(e, n) / k);
+}
+
 /**
  * Kursavvik (XTE) fra etappen a→b for posisjon p.
  * Positiv = styrbord (høyre) for kurslinjen, negativ = babord.

@@ -111,5 +111,11 @@ const { open, tick, view, text, check, done, sailTo, routeReady } = require('./h
   await land.gps(59.8170, 5.5300, { kn: 0 }); await tick(land, 800); // ved brygga
   await sailTo(land);
   check('om bord starter turen der båten er', /^Fra din posisjon/.test(await from()) && (await note()) === '', `${await from()} · ${await note()}`);
+  await land.page.click('#sheet-route .close'); await tick(land, 300);
+  await land.gps(60.3913, 5.3221, { kn: 0 }); await tick(land, 300); await land.gps(60.1530, -1.1420, { kn: 0 }); await tick(land, 800); // Lerwick
+  await sailTo(land);
+  check('utenfor dybdedataene: turen starter fra hjemmehavna, og teksten sier hvorfor', /^Fra Rommetveit båtlag/.test(await from()) && /utenfor området med dybdedata, så turen starter fra hjemmehavna/.test(await note()) && /Start der telefonen er/.test(await note()) && /Distanse/.test(await text(land.page, '#rt-summary')), `${await from()} · ${await note()}`);
+  await land.page.click('#rt-land-btn'); await tick(land, 20000);
+  check('… og starter du der telefonen er likevel, sier appen at ruten ikke er sjekket', /^Fra din posisjon/.test(await from()) && /dybdedata/.test(`${await text(land.page, '#br-status')} ${await text(land.page, '#rt-depth')}`), `${await from()} · ${await text(land.page, '#br-status')} · ${await text(land.page, '#rt-depth')}`);
   await done(land);
 })();

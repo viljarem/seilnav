@@ -15,6 +15,7 @@
 import { $, gps, tick, move, view, shallow } from './env.mjs';
 import { bearing, distanceNm, angleDiff } from '../../js/nav.js';
 import { leeway } from '../../js/polar.js';
+import { clearTack } from '../../js/sailing.js';
 
 const turn = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 const CLOSE = 48; // så nær vinden kommer båten, over grunn (det samme som appen regner med)
@@ -30,6 +31,7 @@ export const kind = m => /^Styr/.test(m) ? 'styr' : /nå – styr/.test(m) ? 'n�
 export async function practise(t, opts = {}) {
   const out = { end: 'tid ute', pos: null, boards: 0, toasts: [], secs: 0, real: 0, over: '', turns: 0, aground: 0, agroundAt: [], alerts: 0, tight: 0, reroutes: 0, hints: 0, hintSecs: 0, asked: [], log: [], hist: [], kinds: [] };
   let last = '', lastMain = null, lastKind = null, press = null, side = '';
+  const gybe = gybeWatch(out);
   for (let i = 0; i < 24000 && out.secs < 9000; i++) { // 100 ms om gangen foran skjermen
     const was = t.drill.t;
     await tick(t, 100); out.real += 0.1;
@@ -44,6 +46,7 @@ export async function practise(t, opts = {}) {
     } else press = null;
     if (d.t === was) continue; // klokka på sjøen står (eller går sakte)
     out.secs = Math.round((d.t - d.t0) / 1000);
+    gybe(b.hdg, v, t.assist, !d.power);
     if (v.alert) out.alerts++;
     if (d.power && t.route.mode !== 'motor') out.tight++;
     const s = (/(styrbord|babord) halse/.exec(v.tag) || [])[1] || '';
@@ -58,6 +61,30 @@ export async function practise(t, opts = {}) {
     if (opts.each) await opts.each(v, out);
   }
   return out;
+}
+
+/**
+ * Teller jibber: vinden (slik appen tror den blåser) kommer tydelig inn fra den andre siden bakfra. out.gybes = de appen ba
+ * om, out.silent = de den ikke sa noe om. Da slår bommen over uten at noen er forberedt, så det skal aldri skje.
+ * cog = kursen gjennom vannet. Mens båten seiler rett fram med vinden bakfra (a.run), har rådet alt sagt «hold alle unna bommen».
+ */
+export function gybeWatch(out) {
+  let was = null, said = -99;
+  Object.assign(out, { gybes: 0, silent: 0, silentAt: [], ready: 0 });
+  let prep = -999;
+  return (cog, v, a, sailing) => {
+    if (/^(Jibb|Slå|Skift baug) nå/.test(v.main)) said = out.secs;
+    if (/Gjør klar til/.test(v.coach || '')) prep = out.secs;
+    const w = a && a.wind;
+    if (!sailing || !w || cog == null) { was = null; return; }
+    if ((a.mode === 'direct' && a.run) || !clearTack(cog, w.dir)) return; // rett bakfra: bommen blir stående der den er
+    const rel = angleDiff(cog, w.dir), b = was == null ? 0 : angleDiff(was, w.dir);
+    if (rel * b < 0 && Math.abs(rel) > 90 && Math.abs(b) > 90) {
+      if (out.secs - said <= 30) { out.gybes++; if (out.secs - prep <= 180) out.ready++; }
+      else { out.silent++; if (out.silentAt.length < 3) out.silentAt.push(`${out.secs} s: ${Math.round(was)}° → ${Math.round(cog)}°, vind ${Math.round(w.dir)}°/${w.ms.toFixed(0)}: ${v.main} | ${v.sub}`); }
+    }
+    was = cog;
+  };
 }
 
 /**
@@ -80,6 +107,7 @@ export async function follow(t, from, opts = {}) {
   let side = null, told = cog; // halsen mannskapet seiler på, og kursen i rådet det følger
   let way = null; // turns: dit baugen (eller kursen over grunn) peker akkurat nå
   let hdg = null, trim = 0, trimmed = -999; // kompass: kursen som styres, og det mannskapet har lagt til etter hint fra appen
+  const gybe = gybeWatch(out);
   while (out.secs < (opts.maxSecs || 6000)) {
     const w = view();
     if (w.toast && !out.toasts.includes(w.toast)) out.toasts.push(w.toast);
@@ -116,7 +144,9 @@ export async function follow(t, from, opts = {}) {
         const board = a && a.mode === 'tack' ? (near(a.steer ?? a.cog) ? a : a.other && near(a.other.cog) ? a.other : null)
           : a && a.mode === 'direct' && a.lastBoard && near(a.steer ?? a.btw) ? a : null; // siste baug inn mot punktet seiles også etter vinden
         byWind = !!board;
-        if (board) { hdg = board.heading; trim = 0; } else {
+        // Like ved punktet lar appen kursen stå, selv om den rette veien dit er en annen: da holder mannskapet baugen der den er
+        if (board && board === a && a.mode === 'direct' && hdg != null && !near(a.cog)) trim = 0;
+        else if (board) { hdg = board.heading; trim = 0; } else {
           // Appen sier at båten ikke holder kursen: mannskapet retter opp, og venter så litt for å se hva det gir
           const h = /styr (\d+)° mer til (styrbord|babord)/.exec(w.sub);
           if (h && out.secs - trimmed >= 6) { trim += (h[2] === 'styrbord' ? 1 : -1) * +h[1]; trimmed = out.secs; out.hints++; }
@@ -139,6 +169,9 @@ export async function follow(t, from, opts = {}) {
       if (Math.abs(d) > 30) slow = 10;
       to = way = (way + Math.max(-8, Math.min(8, d)) + 360) % 360;
     }
+    // Med strøm peker baugen et annet sted enn kursen mannskapet holder over grunn
+    const push = !opts.compass && opts.current ? Math.asin(Math.max(-0.9, Math.min(0.9, opts.current.kn / speed * Math.sin((opts.current.to - to) * Math.PI / 180)))) * 180 / Math.PI : 0;
+    gybe((to - push + 360) % 360, w, t.assist, !power);
     // Ett sekund
     const was = out.pos;
     let sog = speed, over = to;

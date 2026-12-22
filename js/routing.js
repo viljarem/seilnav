@@ -20,10 +20,12 @@ function getWorker() {
   return worker;
 }
 
-function call(msg) {
+/** wait: gi opp når det ikke er kommet noe svar etter så mange millisekunder (henger nettet, kan en dybdeflis bli borte på veien). */
+function call(msg, wait = 0) {
   return new Promise(res => {
     const id = ++seq;
-    pending.set(id, res);
+    const timer = wait ? setTimeout(() => { if (pending.delete(id)) res({ id, ok: false, error: 'Ikke noe svar' }); }, wait) : 0;
+    pending.set(id, r => { clearTimeout(timer); res(r); });
     getWorker().postMessage({ ...msg, id });
   });
 }
@@ -91,8 +93,8 @@ export function checkRoute(wps, cfg, opts = {}) {
 }
 
 /** Avstand til land eller for grunt vann langs stråler fra en posisjon. */
-export function rayCast(origin, rays, minDepth) {
-  return call({ type: 'rays', origin, rays, minDepth });
+export function rayCast(origin, rays, minDepth, wait = 0) {
+  return call({ type: 'rays', origin, rays, minDepth }, wait);
 }
 
 /** Hvor langt er det fra hvert av punktene til farbart vann (se near i router-worker.js)? */

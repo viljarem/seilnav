@@ -130,6 +130,7 @@ export const WAYS = [
   { you: { x: 34, y: 16, h: -60, side: 'stb', motor: true, sails: true }, other: { x: -32, y: 20, h: 70, side: 'port' }, give: 'jeg', text: 'Du har seilene oppe, men motoren er i gang.', why: 'Med motoren i gang er du motorbåt, også når seilene er oppe (regel 3). Da viker du for seilbåter.' },
   { you: { x: -34, y: 24, h: 55, motor: true }, other: { x: 38, y: 14, h: -65, motor: true }, give: 'jeg', text: 'Begge går for motor.', why: 'Den andre kommer inn fra styrbord side av deg. Mellom to motorbåter viker den som har den andre på styrbord side (regel 15).' },
   { you: { x: -34, y: 22, h: 60, side: 'port' }, other: { x: 34, y: -28, h: -150, ship: true }, give: 'jeg', text: 'Et stort skip kommer i en trang lei.', why: 'Seilbåter og båter under 20 meter skal ikke være i veien for skip som bare kan gå trygt i leia (regel 9). Hold deg unna i god tid.' },
+  { you: { x: 34, y: 24, h: -60, side: 'stb' }, other: { x: -44, y: 8, h: 75, ship: true }, give: 'jeg', text: 'Du seiler, og en ferge krysser det trange sundet.', why: 'I trange sund, leier og havner skal fritidsbåter holde av veien for ferger og annen nyttetrafikk, også under seil (regel 44). Vis tidlig hvor du går.' },
 ];
 
 // ---------- Tegning ----------
@@ -172,9 +173,9 @@ export function wayFigure(q) {
   const one = (b, cls) => {
     const hull = b.ship ? '<path class="f-hull" d="M0 -34C9 -26 11 -18 11 -8L11 30Q0 36 -11 30L-11 -8C-11 -18 -9 -26 0 -34Z"/><rect class="f-house" x="-7" y="10" width="14" height="12"/>'
       : b.motor && !b.sails ? '<path class="f-hull" d="M0 -20C7 -12 9 -4 9 4L8 20L-8 20L-9 4C-9 -4 -7 -12 0 -20Z"/><path class="f-house" d="M-5.5 -2Q0 -8 5.5 -2L5.5 9L-5.5 9Z"/>' : null;
-    const main = b.side ? sailAngles(Math.abs(b.h)).main : 0;
+    const main = b.side ? sailAngles(Math.abs(b.h)).main : 0, bow = b.ship ? 38 : 24;
     return `<g class="${cls}" transform="translate(${b.x} ${b.y})">${hull ? `<g transform="rotate(${b.h})">${hull}</g>` : `<g transform="scale(.72)">${boatShape({ side: b.side, main, genoa: main + 3, rot: b.h })}</g>`}` +
-      `<path class="f-ahead" d="M${n1(Math.sin(b.h * RAD) * 24)} ${n1(-Math.cos(b.h * RAD) * 24)}l${n1(Math.sin(b.h * RAD) * 22)} ${n1(-Math.cos(b.h * RAD) * 22)}"/></g>`;
+      `<path class="f-ahead" d="M${n1(Math.sin(b.h * RAD) * bow)} ${n1(-Math.cos(b.h * RAD) * bow)}l${n1(Math.sin(b.h * RAD) * 22)} ${n1(-Math.cos(b.h * RAD) * 22)}"/></g>`;
   };
   return `${[-18, 0, 18].map(x => `<g transform="translate(${x} 0)">${windArrow(0, 54, '', 0.62)}</g>`).join('')}${one(q.other, 'other')}${one(q.you, 'you')}<text class="f-label small" x="${q.you.x}" y="${q.you.y + 32}" text-anchor="middle">Du</text>`;
 }

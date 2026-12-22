@@ -48,7 +48,7 @@ function reefFigure() {
     return `<svg viewBox="-34 -66 72 84" aria-hidden="true"><path class="f-hull" d="M-30 0H30Q27 10 16 11H-18Q-27 8 -30 0Z"/><path class="f-rig" d="M0 0V-62M0 -10H26M-29 0L0 -60"/>
       <path class="f-cloth" d="M2 -12V${-top}Q${n1(foot * 0.62)} ${n1(-top * 0.62)} ${foot} -12Z"/><path class="f-cloth" d="M${n1(-29 + 2 * g)} ${n1(-3 - 1 * g)}L${n1(-1 - 14 * roll)} ${n1(-56 + 29 * roll)}Q${n1(-6 + 5 * g)} ${n1(-26 + 6 * roll)} ${n1(-24 + 30 * g)} -6Z"/></svg>`;
   };
-  return `<div class="rigs">${[[60, 25, 0, 'Under 8 m/s', 'fulle seil'], [49, 22, 0.2, 'Fra 8 m/s', 'ett rev'], [39, 19, 0.42, 'Fra 11 m/s', 'to rev'], [30, 16, 0.62, 'Fra 14 m/s', 'tre rev eller motor']]
+  return `<div class="rigs">${[[60, 25, 0, 'Under 8 m/s', 'fulle seil'], [49, 22, 0.2, 'Fra 8 m/s', 'ett rev'], [39, 19, 0.42, 'Fra 11 m/s', 'to rev'], [30, 16, 0.62, 'Fra 14 m/s', 'minst mulig seil, eller motor. Søk havn']]
     .map(([t, f, r, a, b]) => `<figure>${rig(t, f, r)}<figcaption><b>${a}</b>${b}</figcaption></figure>`).join('')}</div>`;
 }
 /** Strekene i kartet, slik de ser ut der. */
@@ -58,7 +58,7 @@ function lineLegend() {
     ['<path class="l-case" d="M4 12H56"/><path class="l-now" d="M4 12H56"/>', '<b>Hel blå</b> Seil denne kursen nå. Streken ender der du skal svinge, eller i punktet.'],
     ['<circle class="l-turn" cx="30" cy="12" r="7"/>', '<b>«Slå her»</b> Her skal du slå (eller jibbe). Merket flytter seg med vinden og kursen din.'],
     ['<path class="l-then" d="M4 12H56"/>', '<b>Stiplet blå</b> Slagene etterpå. Planen regnes ut på nytt hele tiden.'],
-    ['<path class="l-route" d="M4 12H56"/><circle class="l-wp" cx="30" cy="12" r="6"/>', '<b>Rosa med tall</b> Ruten: den trygge veien forbi land og grunner. Når du krysser, seiler du i sikksakk rundt den.'],
+    ['<path class="l-route" d="M4 12H56"/><circle class="l-wp" cx="30" cy="12" r="6"/>', '<b>Rosa med tall</b> Ruten: veien appen foreslår forbi land og grunner. Sjekk den mot sjøkartet. Når du krysser, seiler du i sikksakk rundt den.'],
     ['<path class="l-cog" d="M4 12H56"/>', '<b>Prikkete</b> Dit båten kommer på ti minutter, med kursen og farten den har nå.'],
     ['<path class="l-track" d="M4 15Q18 5 30 12T56 9"/>', '<b>Grå</b> Sporet: der du har seilt.'],
     ['<circle class="l-shoal" cx="30" cy="12" r="7"/>', '<b>Rød ring</b> Grunt vann eller land på kursen din, eller på ruten.'],
@@ -107,8 +107,8 @@ const MARKS = [
   { svg: buoy([C.B, C.Y, C.B], 'E'), name: 'Østmerke', text: 'Pass øst for merket. Lys: 3 blink hvert 10. s.' },
   { svg: buoy([C.Y, C.B], 'S'), name: 'Sørmerke', text: 'Pass sør for merket. Lys: 6 blink + langt blink hvert 15. s.' },
   { svg: buoy([C.Y, C.B, C.Y], 'W'), name: 'Vestmerke', text: 'Pass vest for merket. Lys: 9 blink hvert 15. s.' },
-  { svg: buoy([C.B, C.R, C.B], 'danger'), name: 'Isolert fare', text: 'Liten fare med farbart vann rundt. Hold avstand. Lys: 2 blink.' },
-  { svg: buoy([C.R], 'safe', true), name: 'Senterledsmerke', text: 'Trygt vann rundt. Brukes midt i leia eller ved ansteuring.' },
+  { svg: buoy([C.B, C.R, C.B], 'danger'), name: 'Isolert fare', text: 'Et skjær eller en grunne for seg selv, med farbart vann rundt. Hold avstand. Lys: 2 blink.' },
+  { svg: buoy([C.R], 'safe', true), name: 'Senterledsmerke', text: 'Trygt vann rundt. Brukes midt i leia eller ved innseilingen.' },
   { svg: buoy([C.Y], 'special'), name: 'Spesialmerke', text: 'Kabel, oppdrett, fartsgrense o.l. Ikke et ledmerke.' },
 ];
 
@@ -116,13 +116,14 @@ const MARKS = [
 // id brukes av knappene «Lær å …» i seilassistenten (se coach.js). goals = øvelsene som hører til kapitlet.
 const PARTS = [
   { group: 'Å seile', id: 'tur', title: 'Din første tur', sub: 'Steg for steg, fra kai til kai', body: () => `
-    <p>Velg en dag med 3–6 m/s vind og god sikt. Ta gjerne med en som kan seile.</p>
+    <p>Velg en dag med 3–6 m/s vind og god sikt. Ta gjerne med en som kan seile. Er du født i 1980 eller senere, må du ha båtførerbevis for en båt over 8 meter.</p>
     ${steps([
       '<b>Planlegg hjemme.</b> Hold fingeren på kartet der du vil, og velg «Seil hit». Se på vinden, tiden og varslene. Prøveseil så turen på skjermen.',
       '<b>Gå ut for motor.</b> Ta på vesten før du kaster loss.',
       `<b>Sett seil</b> der du har god plass. ${goto('sette', 'Slik gjør du')}`,
       '<b>Trykk «Start navigasjon».</b> Seil langs den heltrukne blå streken. Nederst i kartet står kursen, og hvordan seilene skal stå.',
-      `<b>Slå når appen sier det.</b> Den sier fra i god tid, og viser stegene. ${goto('slaa', 'Øv på det først')}`,
+      '<b>Se mest ut,</b> også bak genoaen. Appen ser ikke andre båter.',
+      `<b>Slå når appen sier det, og det er fritt.</b> Den sier fra i god tid, og viser stegene. ${goto('slaa', 'Øv på det først')}`,
       '<b>Snu tidlig.</b> Mot vinden tar turen fort dobbelt så lang tid som med vinden fra siden.',
       '<b>Ta ned seilene ute i åpent vann,</b> og gå inn for motor.',
     ])}` },
@@ -132,13 +133,14 @@ const PARTS = [
       ['Bidevind', 'Så nær vinden du kommer: ca. 45° fra den. Seilene er stramt inn.'],
       ['Slør', 'Vinden kommer inn fra siden. Raskest og enklest. Seilene er omtrent halvveis ut.'],
       ['Rom vind', 'Vinden kommer skrått bakfra. Seilene er godt ut.'],
-      ['Lens', 'Vinden kommer bakfra. Bommen kan slå over av seg selv, så hold heller vinden litt inn fra siden.'],
+      ['Lens', `Vinden kommer bakfra. Bommen kan slå over av seg selv, så hold heller vinden litt inn fra siden. ${goto('jibbe', 'Slik gjør du')}`],
     ])}
     <h4>Slik finner du vinden</h4>
     <p>Snu ansiktet til du kjenner like mye vind på begge kinn. Se også på vindviseren i mastetoppen og på krusningene på vannet. Når båten går, kjennes vinden litt lenger forfra enn den er.</p>
     <h4>Ordene om bord</h4>
     ${words([
       ['Lo og le', 'Lo er siden vinden kommer fra. Le er den andre siden. Seilene står alltid i le.'],
+      ['Baug', 'Den forreste delen av båten. Også strekket mellom to slag: på siste baug går du rett til målet.'],
       ['Halse', 'Styrbord halse: vinden kommer inn fra styrbord (høyre). Babord halse: den kommer inn fra babord (venstre).'],
       ['Loffe, falle av', 'Å loffe er å svinge mot vinden. Å falle av er å svinge bort fra den.'],
       ['Skjøte og fall', 'Skjøtet styrer hvor langt ut seilet går. Fallet heiser det.'],
@@ -158,7 +160,7 @@ const PARTS = [
     <p>Å slå er å svinge baugen gjennom vinden, så den kommer inn fra den andre siden.</p>${tackFrames()}
     ${steps([
       'Se etter at det er fritt på siden vinden kommer fra. Dit skal du svinge.',
-      'Legg skjøtet på den siden klart på vinsjen: to–tre tørn, med klokka.',
+      'Legg skjøtet på den siden klart på vinsjen: to–tre tørn, med klokka. Hold fingrene unna vinsjen når skjøtet er stramt.',
       'Hold god fart på bidevind. Rop «Klar til slag?», og vent på «Klar!».',
       'Rop «Vi slår!», og sving rolig mot vinden.',
       'Når genoaen blafrer midt over båten: slipp det gamle skjøtet, og hal inn det nye.',
@@ -180,19 +182,22 @@ const PARTS = [
   { id: 'jibbe', title: 'Jibbe', sub: 'Hekken gjennom vinden', body: () => `
     <p>Å jibbe er å svinge med vinden bakfra, så den kommer inn fra den andre siden. Bommen går da over hele båten. Slår den over ukontrollert, kan den skade folk og rigg.</p>${gybeFrames()}
     ${steps([
+      'Se etter at det er fritt på siden du skal svinge til, også bak seilene.',
       'Alle holder hodet lavt og står unna bommen og storskjøtet.',
       'Rop «Klar til jibb?». Hal storskjøtet inn til bommen er nesten midt over båten.',
       'Rop «Vi jibber!», og sving rolig bort fra vinden til den kommer inn fra den andre siden.',
       'Slakk storskjøtet raskt ut når bommen er over.',
       'Skift genoaskjøte, og trim seilene.',
     ])}
+    <h4>Skal du rett med vinden?</h4>
+    <p>Seil litt på skrå, først på den ene siden og så på den andre, med en jibb imellom. Da står begge seilene fulle, og bommen ligger tryggere. Det går omtrent like fort som rett fram. Appen viser det som sikksakk i kartet. Er det trangt eller kort, sier den rett fram.</p>
     <h4>For mye vind?</h4>
     <p>Fra ca. ${HARD_GYBE.ms} m/s, eller med kast over ${HARD_GYBE.gust}, er det tryggere å la være. Sving mot vinden i stedet, slå, og fall av igjen. Det tar litt lenger tid, men bommen er under kontroll. Appen foreslår det selv.</p>
     <h4>Unngå jibb du ikke har bestemt</h4>
     <ul>
       <li>Hold vinden litt inn fra siden når du seiler med den bakfra. Følg med på vindviseren.</li>
       <li>Faller genoaen sammen bak storseilet, har du vinden nesten rett bakfra. Loff litt.</li>
-      <li>Et tau fra enden av bommen til fordekket (preventer) holder bommen på plass.</li>
+      <li>Et tau fra enden av bommen til fordekket (preventer) holder bommen på plass. Løs det før du jibber.</li>
     </ul>` },
   { group: 'Trygt om bord', id: 'reve', title: 'Reve', sub: 'Mindre seil når det blåser', body: () => `${reefFigure()}
     <p>Tallene er vanlige for turbåter. Båten sier også fra: krenger den over 20–25°, eller drar den hardt i roret, er det for mye seil. Da går den også saktere.</p>
@@ -200,13 +205,14 @@ const PARTS = [
     <h4>Vanlig storseil (med revliner)</h4>
     ${steps([
       'Seil bidevind med lite fart, eller hold baugen mot vinden for motor.',
-      'Slakk storskjøtet til seilet blafrer, og slakk kicken.',
+      'Stram bomløfteren (dirken), hvis båten har en. Slakk storskjøtet til seilet blafrer, og slakk kicken.',
       'Slipp storfallet rolig ned til revet.',
-      'Fest revet i forkant ved masta. Hal inn revlinen til bakkanten er stram mot bommen, og lås den.',
-      'Stram fallet, så kicken, så skjøtet.',
+      'Fest revet i forkant ved masta, og stram fallet.',
+      'Hal inn revlinen til bakkanten er stram mot bommen, og lås den.',
+      'Stram kicken, så skjøtet. Slakk bomløfteren.',
     ])}
     <h4>Seil på rull</h4>
-    <p><b>Genoa:</b> Slakk skjøtet litt, og hal inn rullelinen. Hold litt igjen på skjøtet hele tiden, så seilet ruller stramt. <b>Rullestorseil:</b> Slakk skjøtet, og rull inn så mye du trenger. Se i håndboka for riggen, for noen ruller best med vinden inn fra en bestemt side.</p>` },
+    <p><b>Genoa:</b> Slakk skjøtet litt, og hal inn rullelinen. Hold litt igjen på skjøtet hele tiden, så seilet ruller stramt. <b>Rullestorseil:</b> Slakk skjøtet og uthalet (tauet som strekker seilet bakover langs bommen), og rull inn så mye du trenger. Hold litt igjen på uthalet. Se i håndboka for riggen, for noen ruller best med vinden inn fra en bestemt side.</p>` },
   { id: 'sette', title: 'Sette og ta ned seil', sub: 'Baugen mot vinden, i god plass', body: () => `
     <h4>Sette storseilet</h4>
     ${steps([
@@ -225,7 +231,7 @@ const PARTS = [
     ${steps([
       'Se etter at ingen tau henger i vannet. Start motoren.',
       'Rull inn genoaen: slakk skjøtet, hal i rullelinen, og lås den.',
-      'Styr mot vinden, og slakk storskjøtet og kicken. Stram bomløfteren, hvis båten har en.',
+      'Styr mot vinden, og slakk storskjøtet og kicken. Stram bomløfteren (dirken), hvis båten har en.',
       'Slipp storfallet, og ta seilet ned på bommen. Stram storskjøtet, så bommen ligger stille.',
     ])}
     <p class="hint">Har båten storseil på rull i masta, rulles det ut og inn i stedet for å heises. Skjøtet og kicken slakkes på samme måte.</p>` },
@@ -238,7 +244,8 @@ const PARTS = [
       '<b>Motor mot motor:</b> du viker for den som kommer fra styrbord. Møtes dere rett forfra, svinger begge til styrbord.',
     ])}
     <ul>
-      <li>Hold deg unna store skip i trange leier, fiskebåter i arbeid og båter som ikke kan styre fritt.</li>
+      <li><b>Ferger, skip og annen nyttetrafikk:</b> hold av veien for dem i trange sund, leier og havner, også når du seiler (regel 44).</li>
+      <li>Vik for fiskebåter i arbeid og båter som ikke kan styre fritt.</li>
       <li>Er du på babord halse og ser en seilbåt i lo, men ikke hvilken halse den har: vik.</li>
       <li>Vik tidlig og tydelig, så den andre ser det.</li>
       <li>Skal den andre vike, holder du kurs og fart. Viker den ikke, må du gjøre noe selv.</li>
@@ -249,15 +256,15 @@ const PARTS = [
       'Trykk <b>MOB</b> øverst til høyre i kartet. Da viser appen retningen og avstanden tilbake.',
       'Stopp båten: sving mot vinden med en gang, så farten går av den. Da er du fortsatt nær.',
       'Få ned seilene, se etter tau i vannet, og start motoren.',
-      'Gå sakte tilbake, med baugen mot vinden den siste biten. Sett motoren i fri før personen er ved båten.',
+      'Gå sakte tilbake, med baugen mot vinden den siste biten. Sett motoren i fri før personen er ved båten, og stopp den når personen har tak i båten.',
       'Få personen om bord med badestigen, eller med et tau under armene og en vinsj.',
     ])}
-    <div class="callout"><b>Er du i tvil, varsle med en gang.</b> Send MAYDAY på VHF kanal 16 (rød DSC-knapp), eller ring 112. Kystradioen for hjelp som ikke er nød: 120.</div>
+    <div class="callout"><b>Er du i tvil, varsle med en gang.</b> Hold den røde knappen på VHF-en inne til den sender. Si så MAYDAY, navnet på båten, hvor dere er og hva som er galt, på kanal 16. Uten VHF: ring 112. Trenger du hjelp uten at det er nød: ring Kystradioen på 120.</div>
     <p><b>Vest:</b> I båter under 8 meter skal alle som er ute, ha på vest mens båten går. I større båter skal det være en til alle om bord. Ha den på likevel, og bruk livline når det blåser eller er mørkt.</p>` },
   { group: 'Appen og merkene', id: 'streker', title: 'Strekene og tallene i appen', sub: 'Hva betyr det du ser i kartet?', body: () => `${lineLegend()}
     <h4>Tallene øverst</h4>
     ${words([
-      ['Kurs (COG)', 'Retningen båten faktisk går over bunnen, målt av GPS-en. Den skal stemme med kursen appen ber deg styre. Kompasset om bord kan vise noen grader annet.'],
+      ['Kurs (COG)', 'Retningen båten faktisk går over bunnen, målt av GPS-en. Den skal stemme med kursen appen ber deg styre. Kompasset om bord kan avvike noen grader.'],
       ['Fart (SOG)', 'Farten over bunnen. Med strømmen er den høyere enn loggen viser, mot strømmen lavere.'],
       ['Vind', 'Retningen vinden kommer fra, og styrken i m/s. Fra varselet, eller den du har satt selv.'],
       ['Peiling, avstand', 'Rett linje til neste punkt på ruten.'],
@@ -267,10 +274,10 @@ const PARTS = [
     ])}
     <p>Trykk på panelet nederst når du navigerer, så forklarer appen hvorfor den foreslår kursen.</p>` },
   { id: 'merker', title: 'Sjømerker og fyr', sub: 'Merkene langs leia, og lysene om natta', body: () => `
-    <p>Merkeretningen i Norge går innover mot havn og fjord, og nordover langs kysten. Nord-, øst-, sør- og vestmerkene følger kompasset: kjeglene peker mot de svarte båndene.</p>
+    <p>Merkeretningen i Norge går innover mot havn og fjord, og nordover langs kysten. Nord-, øst-, sør- og vestmerkene følger kompasset: kjeglene peker mot de svarte båndene. Står det en jernstang med viser (en arm) på et skjær, peker viseren mot farbart vann.</p>
     <div class="school">${MARKS.map(m => `<figure>${m.svg}<figcaption><b>${m.name}</b><span>${m.text}</span></figcaption></figure>`).join('')}</div>
     <h4>Fyrlykter</h4>
-    <p>Hvit sektor betyr klar led. Rød sektor ligger vanligvis på babord side av leia og grønn på styrbord (sett i merkeretningen). Kommer du inn i rødt eller grønt, er du på vei mot fare.</p>
+    <p>Hold deg i hvit sektor, men følg med i kartet: det kan være grunner der også. Når du seiler mot lykta, er det som regel grønt på styrbord side av det hvite og rødt på babord side, uansett hvilken vei du kommer. Ser du rødt eller grønt, er du på vei ut av leia. Sektorene er lagt om de siste årene, så gamle kart kan vise andre farger.</p>
     <p class="hint">Forkortelser: F = fast lys, Fl = blink, LFl = langt blink, Q = hurtigblink, VQ = svært hurtig, Oc = formørkelse, Iso = isofase. «Fl(2) R 6s» betyr to røde blink hvert 6. sekund.</p>
     <p class="hint">Trykk på et merke i kartet for å se hva akkurat det betyr.</p>` },
 ];

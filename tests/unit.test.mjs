@@ -405,14 +405,14 @@ test('for trangt til å krysse: tilbake mot rutelinjen når den veien er fri', (
   a.back = { heading: 270, cog: 270, sog: 6, label: 'slør', side: 'stb', turn: null, nm: 0.1 };
   const h = headline(a);
   assert.equal(h.main, 'Styr 270°');
-  assert.equal(h.sub, 'Tilbake mot rutelinjen – grunt eller land nær på begge baug');
+  assert.equal(h.sub, 'Tilbake mot rutelinjen – grunt eller land nær på begge baugene');
   assert.ok(h.urgent);
   assert.ok(explain(a, S).some(t => /for trangt til å krysse.*Veien tilbake til rutelinjen \(0,10 nm unna\) er fri og kan seiles rett – styr 270°/.test(t)));
   // Det samme rådet når båten i mellomtiden er kommet over på «rett kurs» (appen holder a.cornered)
   const d = analyze(A, { lat: 59.8, lng: 5.7 }, { dir: 0, ms: 7 }, null, S, 90);
   d.cornered = true; d.blocked = { nm: 0.05 }; d.back = a.back;
   assert.equal(headline(d).main, 'Styr 270°');
-  assert.equal(headline(d).sub, 'Tilbake mot rutelinjen – grunt eller land nær på begge baug');
+  assert.equal(headline(d).sub, 'Tilbake mot rutelinjen – grunt eller land nær på begge baugene');
 });
 
 test('rett kurs er stengt av land: tilbake mot rutelinjen, eller sjøkartet', () => {

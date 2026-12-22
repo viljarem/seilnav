@@ -210,7 +210,7 @@ export const __t = {
   get assist() { return assist; }, get ahead() { return ahead; }, get nav() { return nav; }, set nav(v) { nav = v; },
   get route() { return route; }, set route(v) { route = v; }, get settings() { return settings; }, get trip() { return trip; },
   get tackInfo() { return tackInfo; }, get mob() { return mob; }, get bestDep() { return bestDep; }, get simCache() { return simCache; },
-  get boards() { return boards; }, get tight() { return tight; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; }, get sailing() { return { ...sailing, bw: boardWind }; },
+  get boards() { return boards; }, get tight() { return tight; }, get holds() { return { landHold, pocketHold, landEnd, pocketSaid }; }, get legChecks() { return legChecks; }, get track() { return track; }, get openId() { return openId; }, get sailing() { return { ...sailing, bw: boardWind }; },
 };
 `;
   tmpDir = await mkdtemp(path.join(os.tmpdir(), 'seilnav-sim-'));
@@ -250,7 +250,7 @@ export function view() {
   const a = shown('assist');
   const strip = h => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   return { main: a ? $('as-main').textContent : '', tag: a ? $('as-tag').textContent : '', sub: a ? $('as-sub').textContent : '',
-    note: a && !$('as-note').hidden ? $('as-note').textContent : '', why: a ? $('as-why').textContent : '',
+    note: a && !$('as-note').hidden ? $('as-note').textContent : '', coach: a && !$('as-coach').hidden ? strip($('as-coach').innerHTML) : '', why: a ? $('as-why').textContent : '',
     alert: shown('alert') ? strip($('alert').innerHTML) : '', gps: $('gps-text').textContent, toast: shown('toast') ? $('toast').textContent : '',
     urgent: $('assist').classList.contains('urgent'), instr: strip($('instr-grid').innerHTML) };
 }

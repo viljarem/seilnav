@@ -6,15 +6,15 @@
 
 import { angleDiff, norm360, fmtDuration } from './nav.js';
 import { polarSpeed, leeway } from './polar.js';
-import { turnFor, turnWord, boardHours } from './sailing.js';
+import { turnFor, turnWord, tackOf, clearTack, boardHours } from './sailing.js';
 
 const MS_TO_KN = 1.943844, RAD = Math.PI / 180;
 const HIGH = 44;                // så nær vinden kan baugen peke (det samme som rådene regner med)
 const TURN = 8, STEER = 4;      // grader i sekundet: i et slag eller en jibb, og når rormannen retter på kursen
 const vec = (dir, kn) => [kn * Math.sin(dir * RAD), kn * Math.cos(dir * RAD)];
 
-/** Båten i ro ved p. hdg = dit baugen peker, v = fart gjennom vannet, cog og sog = kurs og fart over grunn. */
-export const newBoat = p => ({ lat: p.lat, lng: p.lng, hdg: null, v: 0, cog: null, sog: 0, turn: null });
+/** Båten i ro ved p. hdg = dit baugen peker, side = halsen (hvilken side bommen står på), v = fart gjennom vannet, cog og sog = kurs og fart over grunn, cur = strømmen. */
+export const newBoat = p => ({ lat: p.lat, lng: p.lng, hdg: null, side: null, v: 0, cog: null, sog: 0, turn: null, cur: null });
 
 /** Baugen må peke hit for at båten skal gå i retning `course` over grunn, med avdrift og strøm. */
 function headingFor(course, v, wind, cur, motor) {
@@ -35,20 +35,24 @@ function headingFor(course, v, wind, cur, motor) {
  */
 export function sailOn(b, o) {
   const { wind, cur } = o, motor = o.motor || 0;
+  b.cur = cur;
   let to = b.turn ? b.turn.to : o.want;
   if (to != null) {
     to = headingFor(to, b.v || 4, wind, cur, motor);
     if (b.hdg == null) b.hdg = to;
+    if (motor || !wind) b.side = null; else b.side ||= tackOf(b.hdg, wind.dir);
     if (!motor && wind) {
       // Seilene trekker ikke nærmere vinden enn dette: da holder rormannen så høyt som båten kommer, på samme halse
       const side = Math.sign(angleDiff(wind.dir, b.turn ? to : b.hdg)) || 1, rel = angleDiff(wind.dir, to);
       if (Math.abs(rel) < HIGH) to = norm360(wind.dir + (b.turn ? Math.sign(rel) || 1 : side) * HIGH);
-      // Kurser på den andre siden av vinden venter til du slår
-      if (!b.turn && turnFor(b.hdg, to, wind.dir)) to = b.hdg;
+      // Kurser på den andre siden av vinden venter til du slår eller jibber
+      if (!b.turn && turnFor(b.hdg, to, wind.dir, b.side)) to = b.hdg;
     }
     if (b.turn) {
       const left = norm360((to - b.hdg) * b.turn.dir);
-      if (left <= TURN || left > 340) { b.hdg = to; b.turn = null; } else b.hdg = norm360(b.hdg + b.turn.dir * TURN);
+      // (over 340° igjen betyr at båten nettopp har passert kursen – men ikke helt i starten, når den går den lange veien rundt)
+      if (left <= TURN || (left > 340 && b.turn.done)) { b.hdg = to; b.turn = null; b.side = wind ? tackOf(to, wind.dir) : null; }
+      else { b.hdg = norm360(b.hdg + b.turn.dir * TURN); if (left < 300) b.turn.done = true; }
     } else {
       const d = angleDiff(b.hdg, to);
       b.hdg = norm360(b.hdg + Math.max(-STEER, Math.min(STEER, d)));
@@ -79,8 +83,8 @@ export function helmFor(a, hl, shown, motorSpeed) {
   return { want: a.escape ?? a.btw, motor: Math.min(4, motorSpeed) };
 }
 
-/** Ligger kursen `to` på den andre siden av vinden enn dit baugen peker? */
-const across = (b, to, wind) => angleDiff(wind.dir, b.hdg) * angleDiff(wind.dir, to) < 0;
+/** Ligger kursen `to` (over grunn) på den andre halsen enn båten er på nå? Med strøm er det dit baugen må peke som avgjør. */
+const across = (b, to, wind) => { const s = clearTack(headingFor(to, b.v || 4, wind, b.cur, 0), wind.dir); return !!s && s !== (b.side || tackOf(b.hdg, wind.dir)); };
 /**
  * Hva knappen gjør nå, ut fra rådet (a = analysen, hl = overskriften): { how: 'slå' | 'jibbe', to, now } eller null når
  * båten ikke skal gjennom vinden. now: rådet sier at det er tid for det nå.
@@ -116,13 +120,13 @@ export function paceOf(b, a, hl, since) {
 
 const WORD = { 'slå': 'Slå', 'jibbe': 'Jibb' };
 export const turnLabel = t => WORD[t ? t.how : 'slå'];
-/** Teksten ved knappen. s = { t (se turnAhead), turning ('slå' | 'jibbe' mens båten svinger), turns, said (se turnSaid), power, beat (kryss) } */
+/** Teksten ved knappen. s = { t (se turnAhead), turning ('slå' | 'jibbe' mens båten svinger), turns, said (se turnSaid), power } */
 export function drillText(s) {
   if (s.turning) return s.turning === 'slå' ? 'Vi slår! Baugen går gjennom vinden.' : 'Vi jibber! Hekken går gjennom vinden.';
   if (s.t && s.t.now) return `Nå! Trykk «${turnLabel(s.t)}».`;
   if (s.said) return s.said;
   if (s.t) return s.turns ? `Trykk «${turnLabel(s.t)}» når rådet sier det.` : `Båten følger rådet. Du bestemmer når den ${s.t.how === 'slå' ? 'slår' : 'jibber'}.`;
-  return s.power ? 'Båten går for motor og følger rådet.' : s.beat ? 'Båten følger rådet.' : 'Båten følger rådet. Her trengs ingen slag.';
+  return s.power ? 'Båten går for motor og følger rådet.' : 'Båten følger rådet. Knappen lyser når du skal slå eller jibbe.';
 }
 /** Tilbakemelding på trykket. left = sekunder som var igjen på baugen, late = sekunder siden rådet sa «nå». */
 export function turnSaid(t, left, late) {

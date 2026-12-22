@@ -9,6 +9,7 @@ export const CLOSE_COG = 48;               // grader mellom vinden og kursen ove
 export const SHIFT_ON = 9, SHIFT_OFF = 5;  // så mange grader feil må det være før det sies noe, og før det er i orden igjen
 const TURNING = 10;                        // grader fra kursen båten har nå: da svingte den
 const FRESH_MS = 40 * 60e3, NEAR_NM = 3;   // så lenge, og så langt unna, sier den forrige baugen noe om vinden her
+const TIGHT = 16;                          // er vinkelen mellom baugene så mange grader mindre enn båten greier, gikk den for motor på en av dem
 
 /**
  * Kursen båten har holdt den siste stunden (over grunn), jevnet ut: { cog, spread, secs }. Kursen for ett enkelt sekund
@@ -42,16 +43,19 @@ export const lowness = (side, wind, dir) => (side === 'stb' ? -1 : 1) * angleDif
  *  { side: 'stb'|'port', dir: vinden baugen tyder på, exact, t, lat, lng }
  *  exact: båten lå minst 5° fra kursen i rådet. Ellers holdt den bare tallet i rådet, og kunne kanskje gått høyere –
  *  da vet vi bare at vinden ikke er til hinder for den baugen.
- * Gir { dir, off (grader fra wind), low (lavere på denne baugen), sure (begge baugene sier det samme, eller båten går høyere
- * enn den kunne med vinden vi regner med), wide (så mange grader lavt på begge baugene) }. dir er null når det ikke er noe å si.
+ * Gir { dir, off (grader fra wind), low (lavere på denne baugen), sure (begge baugene sier det samme), wide (så mange grader
+ * lavt på begge baugene) }. dir er null når det ikke er noe å si.
+ * Går båten høyere enn den kunne med vinden vi regner med, kommer vinden fra en annen kant – eller den går for motor.
+ * Kursen alene kan ikke skille de to. Da er det aldri sikkert før også den andre baugen sier det samme.
  */
 export function guessWind(wind, mine, other = null) {
-  const o = other && mine.t - other.t < FRESH_MS && distanceNm(mine, other) < NEAR_NM ? other : null;
+  let o = other && mine.t - other.t < FRESH_MS && distanceNm(mine, other) < NEAR_NM ? other : null;
+  const low = lowness(mine.side, wind, mine.dir), lowO = o ? lowness(o.side, wind, o.dir) : 0;
+  if (o && low + lowO < -TIGHT) o = null; // så tett kan ikke baugene ligge under seil: da sier de ikke det samme
   let dir = null, sure = false, wide = 0;
-  if (mine.exact && o && o.exact) {
-    dir = mine.dir + angleDiff(mine.dir, o.dir) / 2; sure = true;
-    wide = (lowness(mine.side, wind, mine.dir) + lowness(o.side, wind, o.dir)) / 2;
-  } else if (mine.exact) { dir = mine.dir; sure = !!o || lowness(mine.side, wind, dir) < 0; } else if (o && o.exact) { dir = o.dir; sure = true; }
+  if (mine.exact && o && o.exact) { dir = mine.dir + angleDiff(mine.dir, o.dir) / 2; sure = true; wide = (low + lowO) / 2; }
+  else if (mine.exact) { dir = mine.dir; sure = !!o; }
+  else if (o && o.exact && lowO > 0) { dir = o.dir; sure = true; } // (lavt på den andre baugen, og her holdt båten bare tallet i rådet)
   if (dir == null) return { dir: null, off: 0, low: false, sure: false, wide: 0 };
   dir = norm360(dir);
   const off = angleDiff(wind, dir);

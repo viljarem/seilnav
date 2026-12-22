@@ -41,6 +41,8 @@ const sum = k => rows.reduce((n, r) => n + (r[k] || 0), 0);
 const aground = rows.filter(r => r.aground > 0), broken = rows.filter(r => (r.errors || []).length || (r.bad || []).length || r.end === 'krasj');
 const flipped = rows.filter(r => r.flips > 0), lost = rows.filter(r => !/^(fremme|nær målet|tid ute|ingen rute)/.test(r.end));
 for (const r of aground) console.log(`PÅ GRUNN  frø ${r.seed} (vind ${r.wind}): ${r.aground} målinger · ${JSON.stringify(r.agroundAt)}`);
+const silent = rows.filter(r => r.silent > 0);
+for (const r of silent) console.log(`STILLE JIBB  frø ${r.seed}: ${r.silent} · ${r.silentAt.join(' · ')}`);
 for (const r of flipped) console.log(`${noisy ? 'vipper   ' : 'VIPPER   '} frø ${r.seed}: ${r.flipsEx.join(' · ')}`);
 for (const r of broken) console.log(`FEIL      frø ${r.seed}: ${[...(r.errors || []), ...(r.bad || [])].join(' · ')}`);
 for (const r of lost) console.log(`UTEN RÅD  frø ${r.seed}: ${r.end}`);
@@ -48,6 +50,8 @@ console.log(`${rows.length} seilaser${flags.length ? ' (' + flags.join(' ') + ')
   + ` · ${rows.filter(r => /^tid ute/.test(r.end)).length} rakk ikke fram på 100 min · ${rows.filter(r => /^ingen rute/.test(r.end)).length} uten rute`
   + ` · på grunn: ${aground.length} · råd som vippet: ${sum('flips')} · undertekst som vippet: ${sum('subFlips')}`
   + ` · sekunder med «grunt forut»-varsel: ${sum('alerts')} · sekunder «trangt»: ${sum('tight')} · ${sum('reroutes')} ganger «Ny rute herfra»`
+  + ` · første baug som i planen: ${rows.filter(r => r.asPlan === true).length} av ${rows.filter(r => r.asPlan != null).length}`
+  + ` · jibber: ${sum('gybes')} varslet (${sum('ready')} med «gjør klar» først), ${sum('silent')} uten varsel`
   + ` · styrehint: ${sum('hints')} fulgt, vist i ${sum('hintSecs')} s · ${sum('boards')} baug · ${sum('mins')} min seilt`);
 // Med støy kan typen råd skifte et par ganger i et grenseland uten at det er en feil: da telles det, men felles ikke
-process.exit(!rows.length || aground.length || broken.length || lost.length || (!noisy && flipped.length) ? 1 : 0);
+process.exit(!rows.length || aground.length || silent.length || broken.length || lost.length || (!noisy && flipped.length) ? 1 : 0);

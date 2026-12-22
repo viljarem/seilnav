@@ -299,6 +299,15 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 .assist-sub { font-size: 15px; font-variant-numeric: tabular-nums; }
 #assist.urgent .assist-sub { color: var(--accent); font-weight: 700; }
 .assist-why { font-size: 13px; color: var(--accent); font-weight: 600; }
+/* Helt små telefoner: alle stegene i et slag eller en jibb skal vises uten å rulle */
+@media (max-width: 359px) {
+  .assist-main { padding: 8px 12px; }
+  .assist-head b { font-size: 24px; }
+  .assist-flow > .assist-fig { transform: scale(.8); transform-origin: 100% 0; margin: 0 -4px -14px -4px; }
+  .assist-flow > .assist-coach { font-size: 14px; line-height: 1.25; margin-top: 4px; }
+  .assist-coach > * + * { margin-top: 3px; }
+  .assist-coach > .step { gap: 6px; }
+}
 .assist-explain { margin: 0; padding: 0 14px 12px 32px; font-size: 14px; display: grid; gap: 4px; }
 
 /* Vind- og strømpiler */

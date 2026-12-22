@@ -116,6 +116,24 @@ const ROUTE = { name: 'Testrute', wps: [START, { lat: 59.85, lng: 5.54 }, { lat:
   check('egen vind utløper etter tre timer', /^Vind/.test(windKey(v.cells)), `${windKey(v.cells)} · ${v.toast}`);
   await done(app, true);
 
+  // ---------- Appen lukkes før ruten er ferdig beregnet ----------
+  console.log('Avbrutt ruteberegning');
+  {
+    const a = await open({ clock: true, wind: WIND, met: 'hang', view: { lat: 59.8600, lng: 5.6200, zoom: 13 } });
+    await a.gps(START.lat, START.lng, { kn: 0 }); await tick(a, 500);
+    const box = await a.page.locator('#map').boundingBox();
+    await a.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' }); await tick(a, 400);
+    await a.page.click('.leaflet-popup-content [data-a=go]'); await tick(a, 1500);
+    const stored = () => a.page.evaluate(() => JSON.parse(localStorage.getItem('seilnav.route.current.v1')));
+    const cut = await stored();
+    a.state.met = 'ok';
+    await a.page.reload(); await a.page.waitForFunction(() => !!document.querySelector('#instr-grid .cell'));
+    let r = await stored();
+    for (let i = 0; i < 480 && (r.wps.length <= 2 || r.pending); i++) { await tick(a, 250); r = await stored(); }
+    check('turen som ikke ble ferdig beregnet, blir det neste gang appen åpnes', cut.wps.length === 2 && !!cut.pending && r.wps.length > 2 && !r.pending, `${cut.wps.length} (${cut.pending}) → ${r.wps.length} punkter (${r.pending})`);
+    await done(a, true);
+  }
+
   // ---------- Sikkerhetskopi ----------
   console.log('Sikkerhetskopi');
   app = await open({ clock: true, storage: { 'routes.v1': [{ name: 'Testrute', wps: ROUTE.wps, speed: 5.5, mode: 'sail', savedAt: 1 }] } });

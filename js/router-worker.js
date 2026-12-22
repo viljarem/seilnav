@@ -14,11 +14,32 @@ let index = null;
 const tiles = new Map(); // 'f/60_3' → Promise<Uint8Array|null>
 const MAX_TILES = 64;
 
+/**
+ * Henter en fil. Kommer det ikke mer av den på 15 sekunder (dårlig dekning), gis det opp: da får appen sagt fra om at den
+ * ikke ser land og grunner, og filen hentes på nytt neste gang den trengs.
+ */
+const STALL_MS = 15000;
+async function bytes(url, error) {
+  const stop = new AbortController();
+  let timer = 0;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), STALL_MS); };
+  alive();
+  try {
+    const res = await fetch(url, { signal: stop.signal });
+    if (!res.ok) throw new Error(error);
+    if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
+    const parts = [], from = res.body.getReader();
+    for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); alive(); }
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  } catch { throw new Error(error); } finally { clearTimeout(timer); }
+}
+
 async function loadIndex() {
   if (index) return index;
-  const r = await fetch('../data/depth/index.json');
-  if (!r.ok) throw new Error('Fant ikke dybdedata');
-  index = await r.json();
+  index = JSON.parse(new TextDecoder().decode(await bytes('../data/depth/index.json', 'Fant ikke dybdedata')));
   index.set = new Set(index.tiles);
   return index;
 }
@@ -34,9 +55,8 @@ function tile(level, key) {
   if (tiles.has(k)) { const p = tiles.get(k); tiles.delete(k); tiles.set(k, p); return p; } // sist brukt sist
   const p = !index.set.has(key) ? Promise.resolve(null) : (async () => {
     // Dataversjonen står i adressen: flisene ligger i et eget lager på enheten (se sw.js) og hentes bare på nytt når den endres
-    const res = await fetch(`../data/depth/${level}/${key}.bin.gz?v=${index.version}`);
-    if (!res.ok) throw new Error('Kunne ikke hente dybdedata');
-    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+    const packed = await bytes(`../data/depth/${level}/${key}.bin.gz?v=${index.version}`, 'Kunne ikke hente dybdedata');
+    const stream = new Response(packed).body.pipeThrough(new DecompressionStream('gzip'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   })();
   tiles.set(k, p);

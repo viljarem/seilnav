@@ -82,7 +82,8 @@ export function trimText(twa, side) {
   if (twa < 60) return `Seilene stramt inn. Blafrer genoaen i forkant, styr litt mer til ${lee}.`;
   if (twa < 110) return `Bommen ${boom} på ${lee} side. Slakk skjøtene til seilene så vidt blafrer, og stram til det slutter.`;
   if (twa < 150) return `Bommen ${boom} på ${lee} side. Slakk til seilene så vidt blafrer, stram til det slutter, og stram kicken.`;
-  return `Bommen ${boom} på ${lee} side. Ikke styr mer til ${lee} – da kan båten jibbe av seg selv.`;
+  if (twa <= 168) return `Bommen ${boom} på ${lee} side. Ikke styr mer til ${lee} – da kan båten jibbe av seg selv.`;
+  return `Bommen ${boom} på ${lee} side. Styr jevnt, og hold alle unna: vinden er rett bakfra, og bommen kan slå over.`;
 }
 
 /**
@@ -93,9 +94,9 @@ export function reefAdvice(ms, gust = 0, twa = 45) {
   const g = gust || 0, level = ms >= 14 || g >= 18 ? 3 : ms >= 11 || g >= 14.5 ? 2 : ms >= 8 || g >= 11 ? 1 : 0;
   if (!level) return null;
   const wind = ms >= [0, 8, 11, 14][level] ? `${Math.floor(ms)} m/s` : `Kast på ${Math.floor(g)} m/s`;
-  return { level, short: `${wind}: ${level === 3 ? 'tre rev eller motor' : level === 2 ? 'to rev' : 'ett rev'}`,
-    text: `${wind}: ${level === 3 ? 'tre rev eller motor – søk havn' : level === 2 ? 'ta to rev, og rull inn litt genoa' : 'ta ett rev hvis båten krenger over 20–25°'}.${twa >= 110 ? ' Gjør det før du skal opp mot vinden.' : ''}`,
-    why: `Seil: det første revet tas vanligvis fra ca. 8 m/s, det andre fra ca. 11 og det tredje fra ca. 14 (eller når kastene er en del høyere). Krenger båten over 20–25°, eller drar den hardt på roret, er det for mye seil – da går den også saktere.${twa >= 110 ? ' Med vinden bakfra kjennes det mindre enn det er: ta rev før du skal opp mot vinden igjen.' : ''}` };
+  return { level, short: `${wind}: ${level === 3 ? 'minst mulig seil, eller motor' : level === 2 ? 'to rev' : 'ett rev'}`,
+    text: `${wind}: ${level === 3 ? 'minst mulig seil eller motor – søk havn' : `ta ${level === 2 ? 'to rev' : 'ett rev'}${twa >= 110 ? ' før du skal opp mot vinden' : level === 2 ? ', og rull inn litt genoa' : ' hvis båten krenger over 20–25°'}`}.`,
+    why: `Seil: det første revet tas vanligvis fra ca. 8 m/s, og det andre fra ca. 11 (eller når kastene er en del høyere). Fra ca. 14 bør du ha minst mulig seil oppe, eller bruke motor. Krenger båten over 20–25°, eller drar den hardt på roret, er det for mye seil – da går den også saktere.${twa >= 110 ? ' Med vinden bakfra kjennes det mindre enn det er: ta rev før du skal opp mot vinden igjen.' : ''}` };
 }
 
 // Stegene leses midt i arbeidet, ofte på en telefon: én handling per linje, og høyst ca. 42 tegn.
@@ -118,21 +119,22 @@ export function prepSteps(turn, side, w) {
     '«Klar til jibb?» Hal storskjøtet helt inn.',
   ];
 }
-/** Steg for steg: gjør det nå. course = kursen etterpå. */
+/** Steg for steg: gjør det nå. course = kursen etterpå. (Rådet kan komme uten «gjør klar» først: derfor sjekkes det om det er fritt her også.) */
 export function nowSteps(turn, side, course, w) {
   const from = SIDE[opposite(side)], to = SIDE[side];
   if (turn === 'slå') return [
-    `«Vi slår!» Drei rolig til ${from}.`,
+    `Fritt til ${from}? «Vi slår!» Drei rolig.`,
     `Genoaen blafrer: slipp ${to} skjøte.`,
     `Hal inn ${from} skjøte.`,
     `Rett opp på ${fmtDeg(course)}, og trim seilene.`,
   ];
   if (hardGybe(w)) return [
-    `Drei rolig til ${from}, opp mot vinden.`,
+    `Fritt til ${from}? Drei opp mot vinden.`,
     'Hal inn skjøtene, og slå gjennom vinden.',
     `Fall av til ${fmtDeg(course)}, og slakk skjøtene.`,
   ];
   return [
+    `Fritt til ${to}? Hal inn storskjøtet.`,
     `«Vi jibber!» Drei rolig til ${to}.`,
     'Bommen over: slakk storskjøtet raskt ut.',
     `Skift genoaskjøte, og styr ${fmtDeg(course)}.`,
@@ -162,15 +164,17 @@ export function coach(a, hl, watch = {}) {
   // Ingen vanlig kurs å trimme for: da er det rådet over (sjøkartet, eller «fortsett») som gjelder
   if (a.approach || a.shoalHere || a.cornered || (a.mode === 'direct' && (a.turn || a.blocked))) return null;
   const t = a.track || a, twa = watch.twa ?? t.twa, fig = { twa, side: t.side, turn: null };
-  if (a.mode === 'tack' && hl.soon && !hl.last && a.maneuver !== 'skifte baug') {
-    const turn = a.maneuver, side = a.other.side;
+  // En sving om halvannet minutt eller mindre: der baugen ender, eller ved punktet (a.nextTurn, se lookPast i app.js)
+  const next = a.mode === 'tack' && !hl.last ? (hl.soon && a.maneuver !== 'skifte baug' ? { turn: a.maneuver, side: a.other.side } : null) : a.nextTurn;
+  if (next && hl.plain) {
+    const { turn, side } = next;
     return { kind: 'klar', title: `Gjør klar til ${turnWord(turn, w) === 'slå' ? 'slag' : 'jibb'}:`, steps: prepSteps(turn, side, w), text: '', reef: null, learn: turn === 'slå' ? 'slaa' : 'jibbe', fig };
   }
   if (watch.shift) {
     const dir = fmtDeg(watch.shift.dir), was = fmtDeg(w.dir);
     return { kind: 'vind', steps: null, reef: null, learn: 'vind', fig, shift: watch.shift.dir,
       text: watch.shift.low ? `Prøv å styre mer til ${SIDE[t.side]}. Blafrer genoaen da, kommer vinden fra ca. ${dir}, ikke ${was}.`
-        : `Du kommer nærmere vinden enn jeg regnet med. Da kommer den trolig fra ca. ${dir}, ikke ${was}.` };
+        : `Du går nærmere vinden enn båten kan seile her. Går du for motor? Hvis ikke, kommer vinden trolig fra ca. ${dir}, ikke ${was}.` };
   }
   const reef = w ? reefAdvice(w.ms, w.gust, twa) : null, learn = reef ? 'reve' : 'trim';
   if (watch.wide) return { kind: 'lavt', steps: null, reef, learn: 'trim', fig,
@@ -180,8 +184,9 @@ export function coach(a, hl, watch = {}) {
   return { kind: 'trim', steps: null, text: trimText(twa, t.side), reef, learn, fig };
 }
 
-/** Hvem skal vike for hvem når du seiler på denne halsen? (Sjøveisreglene, regel 12, 13 og 18.) */
+/** Hvem skal vike for hvem når du seiler på denne halsen? (Sjøveisreglene, regel 12–18 og 44.) */
 export const rightOfWay = side => (!side ? 'Vikeplikt: med motor i gang er du motorbåt. Vik for seilbåter, og for motorbåter som kommer inn fra styrbord. Møter du en rett forfra, svinger begge til styrbord.' : (side === 'port'
   ? 'Vikeplikt: du har vinden inn fra babord, og viker for seilbåter som har den inn fra styrbord.'
   : 'Vikeplikt: du har vinden inn fra styrbord, og seilbåter med vinden inn fra babord skal vike for deg. Følg med likevel.')
-  + ' Den som ligger nærmest vinden, viker for en på samme halse. Den som tar igjen en annen, viker alltid.');
+  + ' Den som ligger nærmest vinden, viker for en på samme halse. Den som tar igjen en annen, viker alltid.')
+  + ' Hold av veien for ferger og nyttetrafikk i trange farvann.';

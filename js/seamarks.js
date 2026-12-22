@@ -216,12 +216,12 @@ export function describe(mark, boatPos) {
     };
   } else if (/_isolated_danger$/.test(type)) info = {
     title: 'Isolert fare',
-    meaning: 'Merket står på eller rett ved en liten fare (f.eks. et skjær) med farbart vann rundt. Hold god avstand.',
+    meaning: 'Merket står på eller rett ved et skjær eller en grunne for seg selv, med farbart vann rundt. Hold god avstand.',
     tips: ['Kjennetegn: svart med rødt bånd, to svarte kuler på toppen.', 'Lys: hvitt, to blink.'],
   };
   else if (/_safe_water$/.test(type)) info = {
     title: 'Senterledsmerke (trygt vann)',
-    meaning: 'Farbart vann rundt merket. Brukes midt i leia eller som ansteuringsmerke.',
+    meaning: 'Farbart vann rundt merket. Brukes midt i leia eller ved innseilingen.',
     tips: ['Kjennetegn: røde og hvite loddrette striper, rød kule på toppen.'],
   };
   else if (/_special_purpose$/.test(type)) info = {
@@ -267,7 +267,7 @@ export function describe(mark, boatPos) {
     if (s) {
       if (s.light) {
         const c = (s.light.colour || '').split(';')[0];
-        const meaning = c === 'white' ? 'trygg sektor – leia er klar' : c === 'red' ? 'rød sektor – fare (oftest babord side av leia)' : c === 'green' ? 'grønn sektor – fare (oftest styrbord side av leia)' : '';
+        const meaning = c === 'white' ? 'her går leia, men sjekk kartet for grunner' : c === 'red' ? 'på vei ut av leia (rødt er som regel på babord side når du seiler mot lykta)' : c === 'green' ? 'på vei ut av leia (grønt er som regel på styrbord side når du seiler mot lykta)' : '';
         sectorNow = { colour: c, text: `Du er i ${colourWord(c)} sektor nå${meaning ? ': ' + meaning : ''}. Lyset peiler ${Math.round(s.brg)}° fra deg.` };
       } else sectorNow = { colour: '', text: `Du er utenfor de belyste sektorene (lyset peiler ${Math.round(s.brg)}° fra deg).` };
     }
