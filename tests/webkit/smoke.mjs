@@ -81,7 +81,7 @@ const call = (port, method, p, body) => new Promise((res, rej) => {
   q.on('error', rej); q.setTimeout(60000, () => q.destroy(new Error('WebKit svarer ikke')));
   q.end(d);
 });
-let n = process.pid % 400; // (så flere deler kan kjøres samtidig)
+let n = (process.pid % 400) * 8; // (så flere deler kan kjøres samtidig, uten å havne på samme port)
 async function browser() {
   const port = 4460 + n, display = ':' + (160 + n++), env = { ...process.env, DISPLAY: display, GDK_BACKEND: 'x11', LIBGL_ALWAYS_SOFTWARE: '1', TZ: 'Europe/Oslo' };
   const x = spawn('Xvfb', [display, '-screen', '0', '1400x1300x24', '-nolisten', 'tcp'], { stdio: 'ignore' }), d = spawn('WebKitWebDriver', [`--port=${port}`], { env, stdio: 'ignore' });
