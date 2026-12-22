@@ -218,7 +218,7 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 /* ---------- Nederst: varselet, og kortet som viser hva du skal gjøre nå ---------- */
 #dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1050;
-  /* --dock-top settes av appen til rett under MOB-knappen: kortet vokser aldri opp over den */
+  /* --dock-top settes av appen til rett under MOB-knappen, på bred skjerm til rett under vinden: kortet vokser aldri opp over dem */
   top: var(--dock-top, auto);
   display: flex; flex-direction: column; justify-content: flex-end; pointer-events: none;
 }
@@ -236,7 +236,7 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
 /* Zoom og MOB ligger alltid over kortet */
 .leaflet-top.leaflet-right { z-index: 1060; }
 @media (min-width: 700px) {
-  #dock { left: calc(env(safe-area-inset-left) + 12px); right: auto; width: 400px; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+  #dock { left: calc(env(safe-area-inset-left) + 12px); right: auto; width: 400px; bottom: max(12px, env(safe-area-inset-bottom)); }
   #card { border-radius: 18px; border: 1px solid var(--line); padding: 12px 14px; }
 }
 #card-foot { display: flex; align-items: center; gap: 8px; }

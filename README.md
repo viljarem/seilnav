@@ -23,7 +23,7 @@ Alt som trengs for å komme dit du skal, står i **ett kort nederst**. Det viser
 - **Vinden** står øverst til venstre. Et trykk viser varselet for de neste to døgnene.
 - **MOB** ligger alltid fri i kartet.
 - **Rødt varsel** over kortet når båten går mot land eller grunt vann.
-- **I kartet**: hel blå strek er veien du skal seile, med kursen på. En ring er et slag eller en jibb, og ved den neste står det «Slå her». Underveis er det som kommer etter neste sving, stiplet. Prikkete er motor.
+- **I kartet**: hel blå strek er veien du skal følge, for seil eller motor, med kursen på. En ring er et slag eller en jibb, og ved den neste står det «Slå her». Underveis er det som kommer etter neste sving, stiplet. Prikkete er et stykke av seilturen som må gås for motor.
 - **Mer** har resten: turen i detalj (avreise, raskest eller komfort, etapper, prøveseilas, egne punkter, lagring), ny rute herfra, lagrede ruter, vær og tidevann, seilskole og innstillinger.
 - Underveis bytter ikke et vanlig trykk i kartet ut ruten. Hold fingeren på kartet for å velge et nytt sted.
 
@@ -172,7 +172,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 - Seilvinklene i figuren og grensene for reving er tommelfingerregler for en turbåt på 31 fot. De er ikke målt for båten, og kan ikke erstatte instruksjonsboka eller en som kjenner den.
 - Seilskolen erstatter ikke et seilkurs. Den er skrevet etter kildene under, og er ikke gjennomgått av en seilinstruktør.
 - Båten i prøveseilasen følger rådene perfekt, i jevn vind. På sjøen er det bølger, kast og andre båter.
-- Appen er testet i Chromium (se Tester), ikke på en fysisk iPhone eller iPad.
+- Appen er testet i Chromium og WebKit (se Tester), ikke på en fysisk iPhone eller iPad.
 - iOS stopper posisjon og skjerm når appen ligger i bakgrunnen eller telefonen låses. Appen må være framme under seiling.
 
 ## Ta i bruk på iPhone/iPad
@@ -235,7 +235,7 @@ npm test                       # regnestykkene: navigasjon, seilassistent, sol, 
 node tests/e2e/coach.cjs       # nettleser: kortet og kartet på kryss, «Hvorfor?», manøver steg for steg, vind rettet av båten
 node tests/e2e/learn.cjs       # nettleser: seilskolen og øvelsene
 node tests/e2e/drill.cjs       # nettleser: prøveseilasen – fra skolen, fra turen, uten trykk, telefonen på farten, MOB
-node tests/e2e/basics.cjs      # nettleser: kortet fra tomt kart til framme, «Mer», tegne rute, lagre og åpne, snu, trygg rute, vær og tidevann, innstillinger
+node tests/e2e/basics.cjs      # nettleser: kortet fra tomt kart til framme, «Mer», tegne rute, lagre og åpne, snu, trygg rute, vær og tidevann, innstillinger, liten telefon og nettbrett
 node tests/e2e/robust.cjs      # nettleser: GPS-bortfall, MET uten svar, MOB, egen vind, sikkerhetskopi
 node tests/e2e/trip.cjs        # nettleser: vind- og mørkevarsler, beste avreise, motor, ny rute underveis
 node tests/e2e/beat.cjs        # nettleser: en hel seilas på kryss der «båten» følger rådene (4 min)
@@ -250,7 +250,7 @@ npm run sim                    # 120 tilfeldige seilaser der et mannskap følger
 `approach`, `beat`, `coach`, `drill` og `islet` er delt i uavhengige deler som kan kjøres samtidig, for eksempel `node tests/e2e/beat.cjs nord` og `node tests/e2e/beat.cjs sør`.
 Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går (unntatt `update.cjs`, som starter sin egen).
 WebKit-testen bruker WebKitGTK (`apt-get install webkit2gtk-driver xvfb` på Ubuntu) og starter sin egen server. Den er det nærmeste vi kommer Safari uten en iPhone, men den er ikke Safari på iOS.
-Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.
+Vær, tidevann og sjømerker etterlignes, «båten» flyttes med falske GPS-posisjoner, og klokka i appen er satt til en sommerdag, så testene gir samme svar hver gang. Stopper en test, skriver den hva som sto på skjermen (`SHOTS=mappe` lagrer også et bilde).
 
 Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: en tur mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, om det blir like mange slag som planlagt, hvor ofte det går under 30 sekunder mellom to svinger, hvor lenge «nå» blir stående, og hvor lenge båten er nærmere enn ca. 13 m fra en grunne. Varianter, som også kan kombineres:
 

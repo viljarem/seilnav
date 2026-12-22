@@ -122,6 +122,33 @@ const { open, tick, view, text, check, done, tapMap, sailTo, routeReady, menu, a
   check('båten og målet vises over kortet', fit.boatY != null && fit.boatY > 0 && fit.boatY < fit.cardTop && fit.pinTop != null && fit.pinTop >= 0 && fit.pinTop + 44 < fit.cardTop, JSON.stringify(fit));
   await done(small, true);
 
+  // På bred skjerm ligger kortet til venstre. Det skal ikke vokse opp over vinden eller ut av skjermen, heller ikke med hele forklaringen åpen
+  console.log('Bred skjerm');
+  const wide = await open({ clock: true, device: 'iPad Pro 11 landscape', wind: { dir: 10, ms: 7, gust: 10 }, view: { lat: 59.8537, lng: 5.5500, zoom: 13 } });
+  await wide.gps(59.8170, 5.5345, { kn: 0 }); await tick(wide, 800);
+  await sailTo(wide);
+  await wide.page.click('#rt-nav');
+  for (let i = 0; i < 4; i++) { await wide.gps(59.8170 + i * 2e-5, 5.5345 + i * 6e-5, { kn: 5, cog: 56 }); await tick(wide); }
+  await wide.page.click('#assist-toggle'); await tick(wide, 300);
+  for (const [name, width, height] of [['nettbrett', 1194, 834], ['telefon på tvers', 844, 390]]) {
+    await wide.page.setViewportSize({ width, height }); await tick(wide, 400);
+    for (let i = 4; i < 7; i++) { await wide.gps(59.8170 + i * 2e-5, 5.5345 + i * 6e-5, { kn: 5, cog: 56 }); await tick(wide); } // (kartet flyttes når båten gir ny posisjon)
+    const o = await wide.page.evaluate(() => {
+      const r = id => document.getElementById(id).getBoundingClientRect(), on = (id, hit = id) => { const b = r(id), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && !!e.closest('#' + hit); };
+      const top = { kort: Math.round(r('card').top), vind: Math.round(r('btn-wind').bottom), kurs: on('as-main', 'assist-toggle'), skjul: on('as-why', 'assist-toggle'), stopp: on('nav-stop') };
+      const b = document.querySelector('.boat').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, k = r('card');
+      top.båt = [Math.round(x), Math.round(y)]; top.fri = x > 20 && x < innerWidth - 20 && y > 20 && y < innerHeight - 20 && !(x < k.right + 10 && y > k.top - 10);
+      document.querySelector('#as-more [data-act=reroute]').scrollIntoView({ block: 'nearest' });
+      const last = document.querySelector('#as-more [data-act=reroute]').getBoundingClientRect(), end = { sist: last.bottom <= r('card-foot').top + 1 && last.top >= r('card').top };
+      document.getElementById('assist').scrollTop = 0;
+      return { ...top, ...end, tekst: document.getElementById('as-why').textContent };
+    });
+    check(`${name}: med forklaringen åpen ligger kortet under vinden, og kursen, «Skjul» og «Stopp» synes`, o.kort >= o.vind && o.kurs && o.skjul && o.stopp && o.tekst === 'Skjul', JSON.stringify(o));
+    check('… og resten av forklaringen kan rulles fram', o.sist, JSON.stringify(o));
+    check('… og båten ligger i den delen av kartet som synes', o.fri, JSON.stringify(o));
+  }
+  await done(wide, true);
+
   // Turen planlegges i sofaen: båten ligger i havna, ikke der telefonen er
   console.log('Planlegging hjemmefra');
   const land = await open({ clock: true, wind: { dir: 10, ms: 7, gust: 10 }, view: { lat: 59.8537, lng: 5.5500, zoom: 13 } });

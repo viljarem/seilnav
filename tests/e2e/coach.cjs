@@ -1,7 +1,7 @@
 // Nettlesertest: seillæreren underveis – kartet følger båten, slagene tegnes fra båten, steg for steg, vind som ikke
 // stemmer, og beskjeder oppå et åpent ark.   Kjøres med:  node tests/e2e/coach.cjs [kryss|steg|varsel|baug|rettet|jibb|vind]
 // (lokal server må gå, se helpers.cjs). Uten navn kjøres alle delene. De er uavhengige av hverandre og kan kjøres samtidig.
-const { open, sail, sailTo, tick, view, text, check, done, menu } = require('./helpers.cjs');
+const { SUMMER, open, sail, sailTo, tick, view, text, check, done, menu } = require('./helpers.cjs');
 
 const START = { lat: 59.8170, lng: 5.5345 }, DEST = { lat: 59.8850, lng: 5.5440 };
 const course = v => { const m = /styr (\d+)°/i.exec(v.main); return m ? +m[1] : null; };
@@ -139,7 +139,7 @@ const PARTS = {
   async rettet(more) {
     console.log('Den rettede vinden følger båten');
     // Rettet til 30° for snart tre timer siden, og snart tre nautiske mil herfra. Båten seiler høyere enn varselet (10°) tillater
-    const obs = { on: true, dir: 30, ms: 7, dirOnly: 'boat', at: Date.now() - 2.94 * 3600e3, set: Date.now() - 2.94 * 3600e3, lat: START.lat - 2.8 / 60, lng: START.lng };
+    const obs = { on: true, dir: 30, ms: 7, dirOnly: 'boat', at: Date.parse(SUMMER) - 2.94 * 3600e3, set: Date.parse(SUMMER) - 2.94 * 3600e3, lat: START.lat - 2.8 / 60, lng: START.lng };
     const app = await start({ wind: { dir: 10, ms: 7, gust: 10 }, storage: { 'settings.v1': { obsWind: obs } } }), { page } = app;
     let v = await view(page);
     check('vinden som ble rettet på forrige del av turen, er i bruk', fixed(v) && v.wind.dir === 30, v.wind.text);

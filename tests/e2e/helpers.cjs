@@ -1,6 +1,7 @@
 // Felles oppsett for nettlesertestene (Playwright + Chromium).
 // Vær (MET), tidevann og sjømerker etterlignes, så testene gir samme svar hver gang og kan kjøres uten nett.
 // Start en lokal server i repoet først:  python3 -m http.server 8765
+const path = require('path');
 const { chromium, devices } = require('playwright');
 
 const BASE = process.env.SEILNAV_URL || 'http://localhost:8765/';
@@ -28,9 +29,28 @@ function metOcean(lat, lng, ocean, base) {
   return { properties: { timeseries } };
 }
 
-const TIDE = `<tide><locationdata><location name="Leirvik" code="LEH" latitude="59.8" longitude="5.5"/><data type="prediction" unit="cm">
-${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" time="${new Date(Date.now() + (i * 6.2 - 6) * 3.6e6).toISOString()}" flag="${i % 2 ? 'high' : 'low'}"/>`).join('\n')}
+const tide = base => `<tide><locationdata><location name="Leirvik" code="LEH" latitude="59.8" longitude="5.5"/><data type="prediction" unit="cm">
+${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" time="${new Date(base + (i * 6.2 - 6) * 3.6e6).toISOString()}" flag="${i % 2 ? 'high' : 'low'}"/>`).join('\n')}
 </data></locationdata></tide>`;
+
+/** Klokka i appen når den kan spoles: en formiddag om sommeren. Da svarer appen likt når på døgnet og i året testene kjøres (lys, mørke, dato). */
+const SUMMER = '2026-06-15T10:00:00+02:00';
+
+// Stopper en test (noe den ventet på, kom ikke), skriver den hva som sto på skjermen. SHOTS=mappe lagrer også et bilde.
+const opened = [];
+process.on('unhandledRejection', async e => {
+  console.log('\nSTOPP  ' + String((e && e.stack) || e).split('\n').slice(0, 16).join('\n   '));
+  for (const { page, errs } of opened) {
+    if (page.isClosed()) continue;
+    const look = page.evaluate(() => {
+      const t = id => { const q = document.getElementById(id); return q && !q.hidden && q.getClientRects().length ? q.innerText.replace(/\s+/g, ' ').trim() : ''; };
+      return { klokka: new Date().toString().slice(4, 24), kort: t('card'), varsel: t('alert'), beskjed: t('toast'), ark: [...document.querySelectorAll('.sheet, .modal')].filter(s => !s.hidden).map(s => s.id) };
+    });
+    console.log('   på skjermen: ' + JSON.stringify(await Promise.race([look, new Promise(r => setTimeout(r, 3000, 'siden svarer ikke'))]).catch(String)) + (errs.length ? '\n   feil i nettleseren: ' + errs.join(' | ') : ''));
+    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `stopp-${process.pid}.png`), timeout: 5000 }).catch(() => {});
+  }
+  process.exit(1);
+});
 
 /**
  * Åpner appen. opts:
@@ -41,7 +61,7 @@ ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<waterlevel value="${i % 2 ? 110 : 50}" tim
  *  time: 'ÅÅÅÅ-MM-DDTtt:mm:ss+02:00' = klokka i appen settes til dette tidspunktet (og kan spoles)
  *  marks: sjømerker slik Overpass gir dem (ellers ingen)
  *  fresh: true = kartet er ikke rørt ennå: ved den første posisjonen viser det båten
- *  clock: true = klokka i nettleseren kan spoles (sail() går da ca. 20 ganger raskere enn virkeligheten)
+ *  clock: true = klokka i nettleseren kan spoles (sail() går da ca. 20 ganger raskere enn virkeligheten). Uten time er det SUMMER
  * Gir {browser, page, errs, gps(lat, lng, {kn, cog, acc}), state: {met}} – gps() sender en posisjon til appen.
  */
 async function open(opts = {}) {
@@ -52,20 +72,22 @@ async function open(opts = {}) {
     serviceWorkers: opts.sw ? 'allow' : 'block', acceptDownloads: true });
   const page = await ctx.newPage();
   const errs = [];
+  opened.push({ page, errs });
   const state = { met: opts.met || 'ok', metCalls: 0, tileCalls: 0 };
-  const base = opts.time ? Date.parse(opts.time) : Date.now(); // «nå» i appen; varselet starter i samme time
+  const clock = !!(opts.clock || opts.time), base = clock ? Date.parse(opts.time || SUMMER) : Date.now(); // «nå» i appen; varselet starter i samme time
   page.on('pageerror', e => errs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errs.push('console: ' + m.text()); });
-  await ctx.route('https://api.met.no/**', route => {
+  await ctx.route('https://api.met.no/**', async route => {
     state.metCalls++;
     if (state.met === 'down') return route.abort();
     if (state.met === 'hang') return; // aldri noe svar: appen må selv gi opp å vente
     const u = new URL(route.request().url());
     const lat = +u.searchParams.get('lat'), lng = +u.searchParams.get('lon');
     const body = u.pathname.includes('oceanforecast') ? metOcean(lat, lng, ocean, base) : metWind(lat, lng, wind, base);
-    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', expires: new Date(Date.now() + 30 * 60e3).toUTCString() }, body: JSON.stringify(body) });
+    const now = clock ? await page.evaluate(() => Date.now()).catch(() => base) : Date.now(); // (varselet varer i en halv time, etter klokka i appen)
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', expires: new Date(now + 30 * 60e3).toUTCString() }, body: JSON.stringify(body) }).catch(() => {});
   });
-  await ctx.route(/vannstand\.kartverket\.no|api\.sehavniva\.no/, route => route.fulfill({ status: 200, contentType: 'text/xml', headers: { 'access-control-allow-origin': '*' }, body: TIDE }));
+  await ctx.route(/vannstand\.kartverket\.no|api\.sehavniva\.no/, route => route.fulfill({ status: 200, contentType: 'text/xml', headers: { 'access-control-allow-origin': '*' }, body: tide(base) }));
   await ctx.route(/overpass/, route => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ elements: opts.marks || [] }) }));
   if (!opts.realTiles) {
     await ctx.route(/cache\.kartverket\.no|tiles\.openseamap\.org|tile\.openstreetmap\.org/, route => { state.tileCalls++; route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG }); });
@@ -90,13 +112,13 @@ async function open(opts = {}) {
       for (const [k, v] of Object.entries(storage || {})) localStorage.setItem('seilnav.' + k, JSON.stringify(v));
     }
   }, { view: opts.view || { lat: 59.84, lng: 5.56, zoom: 12 }, storage: opts.storage });
-  if (opts.clock || opts.time) await page.clock.install({ time: new Date(base) });
+  if (clock) await page.clock.install({ time: new Date(base) });
   await page.goto(BASE + (opts.query || ''));
   await ready(page);
   // Kartet er flyttet for hånd (til opts.view): da flytter ikke appen det til båten når den første posisjonen kommer
   if (!opts.fresh) await page.evaluate(() => document.getElementById('map').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
   const gps = (lat, lng, o) => page.evaluate(([la, ln, oo]) => window.__gps(la, ln, oo), [lat, lng, o || {}]);
-  return { browser, ctx, page, errs, gps, state, clock: !!(opts.clock || opts.time) };
+  return { browser, ctx, page, errs, gps, state, clock };
 }
 
 /** Venter til appen er i gang: kortet nederst sier noe (tomt kart, en tur, navigasjon, MOB eller en øvelse). */
@@ -256,4 +278,4 @@ const done = async (app, more = false) => {
   process.exitCode = failures ? 1 : 0;
 };
 
-module.exports = { open, ready, sail, tapMap, sailTo, routeReady, menu, about, follow, tick, view, text, check, done, BASE };
+module.exports = { SUMMER, open, ready, sail, tapMap, sailTo, routeReady, menu, about, follow, tick, view, text, check, done, BASE };

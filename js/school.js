@@ -55,10 +55,10 @@ function reefFigure() {
 function lineLegend() {
   const svg = inner => `<svg viewBox="0 0 60 24" aria-hidden="true">${inner}</svg>`;
   const rows = [
-    ['<path class="l-case" d="M4 12H56"/><path class="l-now" d="M4 12H56"/>', '<b>Hel blå</b> Veien du skal seile. Tallet på streken er kursen.'],
+    ['<path class="l-case" d="M4 12H56"/><path class="l-now" d="M4 12H56"/>', '<b>Hel blå</b> Veien du skal følge, for seil eller motor. Tallet på streken er kursen.'],
     ['<circle class="l-turn" cx="30" cy="12" r="7"/>', '<b>Blå ring</b> Her skal du slå eller jibbe. Ved den neste står det «Slå her» eller «Jibb her». Den flytter seg med vinden og kursen din.'],
     ['<path class="l-then" d="M4 12H56"/>', '<b>Stiplet blå</b> Underveis: det som kommer etter neste sving. Det regnes ut på nytt hele tiden.'],
-    ['<path class="l-motor" d="M6 12H56"/>', '<b>Prikkete blå</b> Et stykke du må gå for motor, eller hele turen når du har valgt motor.'],
+    ['<path class="l-motor" d="M6 12H56"/>', '<b>Prikkete blå</b> Et stykke av seilturen som må gås for motor.'],
     ['<path class="l-route" d="M4 12H56"/>', '<b>Tynn rosa</b> Underveis: ruten som er sjekket mot land og grunner. Når du krysser, seiler du i sikksakk rundt den.'],
     ['<path class="l-cog" d="M4 12H56"/>', '<b>Prikkete rosa</b> Uten rute: dit båten kommer på ti minutter, med kursen og farten den har nå.'],
     ['<path class="l-track" d="M4 15Q18 5 30 12T56 9"/>', '<b>Grå</b> Sporet: der du har seilt.'],

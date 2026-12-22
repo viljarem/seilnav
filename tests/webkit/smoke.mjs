@@ -136,6 +136,8 @@ async function trip(b, url, w, h, name) {
   await b.shot(name + '-2-underveis');
   await b.click('#assist-toggle'); await sleep(300);
   check('«Hvorfor?»: seilfiguren, trimrådet og forklaringen', await b.js(() => { const r = document.querySelector('#as-fig svg').getBoundingClientRect(); return r.width > 40 && r.height > 40; }) && /[Ss]eilene/.test(await b.text('#as-coach')) && (await b.text('#as-explain')).length > 40, await b.text('#as-coach'));
+  const o = await b.js(() => { const r = q => document.querySelector(q).getBoundingClientRect(); return { kort: Math.round(r('#card').top), over: Math.round(r(innerWidth >= 700 ? '#btn-wind' : '.mobbtn').bottom), skjul: Math.round(r('#as-why').top) }; });
+  check('… uten at kortet vokser ut av skjermen', o.kort >= o.over && o.skjul >= o.kort, JSON.stringify(o));
   await b.shot(name + '-2b-hvorfor');
   await b.js(() => { __boat.kn = 60; }); // (spol fram til slaget)
   check('«Slå nå» kommer', await b.wait(() => /^Slå nå – styr/.test(document.querySelector('#as-main').textContent), 60000), await b.text('#as-main'));
@@ -149,7 +151,7 @@ async function trip(b, url, w, h, name) {
 
 const PARTS = {
   async tur() { console.log('Telefon: tur, råd og et slag'); const s = await serve(REPO), b = await browser(); try { await trip(b, s.url, 390, 664, 'telefon'); } finally { await b.stop(); await s.stop(); } },
-  async ipad() { console.log('iPad: tur, råd og et slag'); const s = await serve(REPO), b = await browser(); try { await trip(b, s.url, 834, 1112, 'ipad'); } finally { await b.stop(); await s.stop(); } },
+  async ipad() { console.log('iPad: tur, råd og et slag'); const s = await serve(REPO), b = await browser(); try { await trip(b, s.url, 1194, 834, 'ipad'); } finally { await b.stop(); await s.stop(); } },
 
   async skole() {
     console.log('Seilskolen og prøveseilasen');

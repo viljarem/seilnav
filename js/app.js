@@ -126,20 +126,23 @@ function initMap() {
     // Endrer kartflaten størrelse, må kartet få vite det, ellers sentreres det skjevt
     new ResizeObserver(() => { map.invalidateSize({ pan: false }); placeDock(); }).observe($('map'));
     const seenDock = new ResizeObserver(placeDock);
-    ['alert', 'card'].forEach(id => seenDock.observe($(id)));
+    ['alert', 'card', 'btn-wind'].forEach(id => seenDock.observe($(id)));
   }
   placeDock();
 }
 
-/** Kortet nederst kan vokse opp til rett under MOB-knappen, ikke over den. Målestokken og «min posisjon» ligger rett over kortet. */
+/**
+ * Kortet nederst kan vokse opp til rett under MOB-knappen, ikke over den. Målestokken og «min posisjon» ligger rett over kortet.
+ * På bred skjerm ligger kortet til venstre, og stopper rett under vinden.
+ */
 function placeDock() {
-  const b = document.querySelector('.mobbtn');
+  const wide = window.innerWidth >= 700, b = document.querySelector(wide ? '.windbadge' : '.mobbtn');
   if (!b) return;
   const css = document.documentElement.style, over = b.getBoundingClientRect().bottom, floor = window.innerHeight;
   css.setProperty('--dock-top', Math.round(Math.min(over + 8, floor - 150)) + 'px');
   const tops = ['alert', 'card'].map($).filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect().top);
-  // (På bred skjerm ligger kortet til venstre. Er det ikke plass mellom MOB og kortet, blir knappen liggende bak kortet.)
-  css.setProperty('--under', window.innerWidth >= 700 ? '0px' : Math.round(Math.max(0, Math.min(floor - Math.min(floor, ...tops), floor - over - 100))) + 'px');
+  // (Er det ikke plass mellom MOB og kortet, blir knappen liggende bak kortet.)
+  css.setProperty('--under', wide ? '0px' : Math.round(Math.max(0, Math.min(floor - Math.min(floor, ...tops), floor - over - 100))) + 'px');
 }
 
 function setBase(id) {
@@ -255,9 +258,8 @@ function openAreas() {
   if (!wide) return { m, whole, open: [whole], blocks: false };
   const area = b => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
   const open = [{ ...whole, bottom: Math.max(m.top + 80, top) }, { ...whole, left: right }].filter(area).sort((a, b) => area(b) - area(a));
-  // Et smalt kort (nettbrett) er bare i veien for båten når det når inn til midten av kartet
-  const cx = (m.left + m.right) / 2, cy = (m.top + m.bottom) / 2;
-  return { m, whole, open, blocks: wide > 0.7 * m.width || (right > cx - 40 && top < cy + 40) };
+  // Et smalt kort (nettbrett) er bare i veien for båten når det når opp til midten av kartet (som når forklaringen er åpen)
+  return { m, whole, open, blocks: wide > 0.7 * m.width || top < (m.top + m.bottom) / 2 + 40 };
 }
 function seenArea() {
   const { m, whole, open, blocks } = openAreas(), f = blocks ? open[0] : whole;
