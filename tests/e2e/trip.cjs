@@ -99,5 +99,18 @@ const VIEW = { lat: DEST.lat, lng: DEST.lng, zoom: 13 };
   v = await view(page);
   check('uten ny rute blir resten av den gamle stående', /ingen ny rute er beregnet/.test(v.toast) && after.route.wps.length >= 2 && same(after.route.wps.slice(-1), before.route.wps.slice(-1)) && after.route.auto === false,
     `${v.toast} · ${after.route.wps.length} punkter · auto ${after.route.auto}`);
-  await done(app);
+  await done(app, true);
+
+  // ---------- Siste etappe i motvind er kortere enn sirkelen der målet regnes som nådd ----------
+  console.log('Helt kort siste etappe');
+  const mid2 = { lat: 59.8421, lng: 5.5379 }, stub = { lat: 59.8425, lng: 5.5380 }; // ca. 45 m
+  app = await open({ clock: true, view: { ...mid2, zoom: 14 }, wind: { dir: 10, ms: 7, gust: 9 }, storage: { 'route.current.v1': { name: '', wps: [START, mid2, stub], speed: 5.5, mode: 'sail', pref: 'fast', auto: false, departure: null, from: null, to: null, fromName: '' } } });
+  ({ page } = app);
+  await app.gps(START.lat, START.lng, { kn: 0 }); await tick(app, 600);
+  await page.click('#btn-route');
+  let line = '';
+  for (let i = 0; i < 40 && !/slag/.test(line); i++) { await tick(app, 250); line = await text(page, '#rt-summary'); }
+  await tick(app, 1500); line = await text(page, '#rt-summary');
+  check('teller slagene på etappen før, og ingen på den korte', /ca\. 3 slag/.test(line), line.slice(-80));
+  await done(app); // (melder også feil i nettleseren)
 })();

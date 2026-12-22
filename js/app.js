@@ -446,8 +446,9 @@ async function planTacks(p, a, b, inn, last) {
     const r = await beatPlan({ from: a, to: b, first, second, leg: { a, b, W: p.halfW }, safe: safeNm(), reach: last ? settings.arrivalRadius : 0.01, max: 40,
       cast: (origin, rays) => (blind ? null : rayCast(origin, rays, minDepth(), RAY_WAIT_MS).then(x => (x && x.ok ? x.rays : null))) }).catch(() => null);
     if (!r || !r.complete) return null;
-    const q = { ...p, path: [a, ...r.path], count: r.path.length - 1, tight: false };
-    if (boardNm(q) < (p.maneuver === 'jibbe' ? MIN_GYBE_NM : MIN_BOARD_NM)) return null;
+    // (Er etappen kortere enn sirkelen der punktet regnes som nådd, trengs det ingen bauger, og planen er tom.)
+    const path = [a, ...(r.path.length ? r.path : [b])], q = { ...p, path, count: path.length - 2, tight: false };
+    if (q.count && boardNm(q) < (p.maneuver === 'jibbe' ? MIN_GYBE_NM : MIN_BOARD_NM)) return null;
     const c = r.blind ? null : await checkRoute(q.path, routeCfg('fast'), { clearM: 0, skipM: 90 }).catch(() => null); // (strålene har alt holdt avstand)
     return !c || !c.ok || c.legs.every(l => l.state === 'ok') ? q : null;
   };
@@ -927,7 +928,8 @@ let prefNote = '';
 const mixText = legs => {
   const by = {};
   legs.forEach(l => { by[l.label] = (by[l.label] || 0) + l.hours; });
-  return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, h]) => `${cap(k)} ${fmtDuration(h)}`).join(', ');
+  // (Det som varer under et halvt minutt, sløyfes: «Slør 0 min» sier ingenting.)
+  return Object.entries(by).sort((a, b) => b[1] - a[1]).filter(([, h], i) => !i || h * 60 >= 0.5).map(([k, h]) => `${cap(k)} ${fmtDuration(h)}`).join(', ');
 };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 function setSeg(id, v) {
