@@ -300,6 +300,8 @@ export function headline(a) {
     if (a.turn && a.cornered) return tight();
     // Rett kurs krever et slag, men det er grunt eller land den veien akkurat her
     if (a.turn && a.shut === 'wait') return { main: 'Fortsett på denne baugen', sub: `Sjekker om det er fritt for å ${turnWord(a.turn, a.wind)} mot punktet …` };
+    // Forrige slag er så vidt gjort ferdig, og det er god plass: baugen båten er på (a.past), holdes litt til
+    if (a.turn && a.shut === 'fresh') return { main: `Styr ${crs(a)}`, tag: sideName(a.side === 'stb' ? 'port' : 'stb'), soon: true, plain: true, sub: `${imp(a.turn, a)} om under 1 min` };
     if (a.turn && a.shut) return { main: 'Fortsett på denne baugen', sub: `Grunt eller land i veien for å ${turnWord(a.turn, a.wind)} mot punktet her. ${imp(a.turn, a)} når det er fritt.` };
     if (a.turn) return { main: `${imp(a.turn, a)} nå – styr ${crs(a)}`, tag: `${a.label}, ${sideName(a.side)}`, sub: `Da kan du seile rett mot punktet${tooWindy(a.turn, a) || ` · ${f1(a.eff)} kn mot målet`}`, urgent: true, ...turnOf(a.turn, a) };
     const t = a.track || a; // sporholding: kursen går inn mot rutelinjen
@@ -383,6 +385,7 @@ export function explain(a, s, opts = {}) {
     if (a.cornered && a.back) { out.push(`Her er det grunt vann eller land nær på begge baugene. Veien tilbake til rutelinjen (${fmtNm(a.back.nm)} unna) er fri og kan seiles rett – styr ${crs(a.back)}. Ruten er sjekket mot grunner langs linjen.`); return out; }
     if (a.blocked && !a.turn) { blockedWhy(); return out; }
     if (a.turn && a.shut === true) out.push(`Du ligger på motsatt halse nå, men det er grunt vann eller land i veien for å ${turnWord(a.turn, w)} mot punktet akkurat her. Fortsett til det er fritt${a.cornered ? ' – men kursen du holder går også mot grunt vann, så her er det sjøkartet som gjelder' : ''}.`);
+    else if (a.turn && a.shut === 'fresh') out.push(`Du er så vidt ferdig med forrige sving. Hold kursen litt til, så dere rekker å gjøre klart. Så ${turnWord(a.turn, w) === 'slå' ? 'slår' : 'jibber'} du, og peker rett mot punktet.`);
     else if (a.turn) out.push(`Du ligger på motsatt halse nå. ${imp(a.turn, a)}, så peker du rett mot punktet.${a.turn === 'jibbe' && hardGybe(w) ? ` ${HARD_WHY}` : ''}`);
     if (a.run) out.push('Med vinden nesten rett bakfra kan bommen slå over av seg selv. Vanligvis er det tryggere å seile på skrå, men her er det for trangt eller for kort til det. Styr jevnt, og hold alle unna bommen. Et tau fra bommen til fordekket (preventer) hjelper. Eller ta inn storseilet og seil på genoaen, eller bruk motor.');
     setNote();

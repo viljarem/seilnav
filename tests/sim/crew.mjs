@@ -88,7 +88,7 @@ export function gybeWatch(out) {
 }
 
 /**
- * Følger med på «Slå nå» og «Jibb nå». out.pairs = to svinger etter hverandre på under 45 s (et mannskap på to rekker knapt å
+ * Følger med på «Slå nå» og «Jibb nå». out.pairs = to svinger med under 30 s mellom (et mannskap på to rekker knapt å
  * bli ferdig med den ene), out.longest = så mange sekunder det samme rådet sto på det lengste. Mannskapet gjør som det blir
  * bedt om med en gang, så rådet skal bli borte igjen.
  */
@@ -101,7 +101,7 @@ export function turnWatch(out) {
     const c = +m[2], same = l && turn(c, l.c) < 14;
     if (same && out.secs - l.to <= 10) l.to = out.secs;
     else {
-      if (l && !same && out.secs - l.to < 45) { out.pairs++; if (out.pairsAt.length < 3) out.pairsAt.push(`${l.s}–${l.to} s «${l.main}» (${l.sub.slice(0, 45)}) → ${out.secs} s «${v.main}» (${v.sub.slice(0, 45)})`); }
+      if (l && !same && out.secs - l.to < 30) { out.pairs++; if (out.pairsAt.length < 3) out.pairsAt.push(`${l.s}–${l.to} s «${l.main}» (${l.sub.slice(0, 45)}) → ${out.secs} s «${v.main}» (${v.sub.slice(0, 45)})`); }
       l = { s: out.secs, to: out.secs, c, main: v.main, sub: v.sub };
     }
     out.longest = Math.max(out.longest, l.to - l.s);

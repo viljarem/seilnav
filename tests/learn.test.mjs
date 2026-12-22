@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { distanceNm, bearing, angleDiff, crossTrack, fmtDeg } from '../js/nav.js';
-import { analyze, headline, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
+import { analyze, headline, explain, hardGybe, turnWord, HARD_GYBE } from '../js/sailing.js';
 import { split, boardPlan, beatPlan, exitNeed, layNeed, lastRay, OVER, BOARD_PAD, boardPad } from '../js/beat.js';
 import { sailAngles, boomWord, trimText, reefAdvice, prepSteps, nowSteps, turnSide, opposite, figure, coach, rightOfWay, NOGO } from '../js/coach.js';
 import { sailState, steerTo, speedAfter, windSide, trySay, TASKS, GOALS, BEAT, BEAT_BEST, newBeat, beatTack, beatStep, beatDue, beatSay, canLay, WAYS, tryFigure, beatFigure, wayFigure, SHEET_MAX } from '../js/practice.js';
@@ -209,6 +209,17 @@ test('seillæreren: gjør klar, gjør det nå, trim, fart og vind', () => {
   const motor = analyze(A, NORTH, { dir: 0, ms: 1 }, null, S);
   assert.equal(coach(motor, headline(motor)), null);
   assert.equal(coach({ mode: 'nowind' }, {}), null);
+});
+
+test('forrige slag er så vidt ferdig: hold baugen litt til, og gjør klar', () => {
+  const wind = { dir: 0, ms: 6, gust: 8 }, direct = { mode: 'direct', turn: 'slå', side: 'stb', cog: 312, btw: 312, steer: 52, twa: 48, sog: 5, eff: 5, dist: 0.3, label: 'bidevind', wind, cur: null };
+  const now = headline({ ...direct, steer: 312, shut: false }), wait = { ...direct, shut: 'fresh', waitS: 20, past: 52 }, hl = headline(wait);
+  assert.match(now.main, /^Slå nå – styr 312°/);
+  assert.deepEqual([hl.main, hl.sub, hl.turnTo ?? null, hl.tag], ['Styr 052°', 'Slå om under 1 min', null, 'babord halse']);
+  const c = coach(wait, hl);
+  assert.equal(c.kind, 'klar'); assert.equal(c.fig.side, 'port');
+  assert.match(explain(wait, S).join(' '), /Hold kursen litt til.*Så slår du/);
+  assert.equal(coach({ ...direct, shut: true }, headline({ ...direct, shut: true })), null, 'stengt av land: ingen forberedelse');
 });
 
 test('vikeplikt i forklaringen: babord halse viker for styrbord', () => {

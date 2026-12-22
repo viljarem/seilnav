@@ -162,10 +162,11 @@ export function coach(a, hl, watch = {}) {
       fig: { twa: hl.turn === 'slå' ? 46 : 155, side: from, turn: turnSide(hl.turn, hl.side, w) } };
   }
   // Ingen vanlig kurs å trimme for: da er det rådet over (sjøkartet, eller «fortsett») som gjelder
-  if (a.approach || a.shoalHere || a.cornered || (a.mode === 'direct' && (a.turn || a.blocked))) return null;
-  const t = a.track || a, twa = watch.twa ?? t.twa, fig = { twa, side: t.side, turn: null };
+  const wait = a.mode === 'direct' && a.turn && a.shut === 'fresh'; // forrige sving er så vidt ferdig: den neste kommer om litt
+  if (a.approach || a.shoalHere || a.cornered || (a.mode === 'direct' && ((a.turn && !wait) || a.blocked))) return null;
+  const t = a.track || a, twa = watch.twa ?? t.twa, fig = { twa, side: wait ? opposite(a.side) : t.side, turn: null };
   // En sving om halvannet minutt eller mindre: der baugen ender, eller ved punktet (a.nextTurn, se lookPast i app.js)
-  const next = a.mode === 'tack' && !hl.last ? (hl.soon && a.maneuver !== 'skifte baug' ? { turn: a.maneuver, side: a.other.side } : null) : a.nextTurn;
+  const next = wait ? { turn: a.turn, side: a.side } : a.mode === 'tack' && !hl.last ? (hl.soon && a.maneuver !== 'skifte baug' ? { turn: a.maneuver, side: a.other.side } : null) : a.nextTurn;
   if (next && hl.plain) {
     const { turn, side } = next;
     return { kind: 'klar', title: `Gjør klar til ${turnWord(turn, w) === 'slå' ? 'slag' : 'jibb'}:`, steps: prepSteps(turn, side, w), text: '', reef: null, learn: turn === 'slå' ? 'slaa' : 'jibbe', fig };

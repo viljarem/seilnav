@@ -1556,11 +1556,11 @@ let ahead = { t: 0, busy: false, res: null, failed: false, failT: 0, gen: 0 }; /
 let tight = { idx: -1, t: 0 }; // sist assistenten sa «for trangt til å krysse»
 let board = { side: null, t: 0 };  // baugen båten seiler på under kryss, og siden når
 let lastSaid = { idx: -1, side: null, t: 0 }; // sist rådet sa «siste baug» (se lastStub i sailing.js)
-const MIN_BOARD_MS = 20000;        // så lenge varer en baug minst før «Slå nå» ved laylinen (land og grunner gjelder alltid)
+const MIN_BOARD_MS = 35000;        // så lenge varer en baug minst før «Slå nå» ved laylinen: et slag tar tid for to om bord (land og grunner gjelder alltid)
 let pocketHold = { idx: -1, side: null, kind: null, end: null, t: 0 }; // sist baugen ble kortet inn fordi neste baug er stengt lenger framme
 let pocketSaid = { idx: -1, side: null, kind: null, t: 0 }; // … og begrunnelsen rådet ga for det
 let landNow = { idx: -1, side: null, t: 0 };   // sist rådet var «slå nå» for land, grunne eller trangt farvann
-let landHold = { side: null, end: null, t: 0 }; // sist land eller grunne stoppet baugen før laylinen, og hvor
+let landHold = { side: null, end: null, t: 0, pad: 0 }; // sist land eller grunne stoppet baugen før laylinen, og hvor
 let landEnd = { idx: -1, side: null, t: 0 };             // sist land eller grunne (ikke laylinen) var grunnen til at baugen ender
 let holdOn = { idx: -1, side: null, t: 0 };              // sist rådet var «fortsett, neste baug er stengt»
 // Varer baugen til laylinen, eller bare til kanten av korridoren (se OVER)? For hver halse: { on, shut: siste baug inn mot punktet
@@ -1611,7 +1611,7 @@ function lookAhead() {
     out.reach = reachNm(nav.idx, true);
     if (out.gybing && a.dist < RUN_LEG_NM) add('straight', { brg: a.btw, maxNm: Math.max(0.03, a.dist - 0.04), fan: 0, pad: 1 });
     // Et kort slag for å få litt mer klaring like før punktet er verre enn å seile inn til det
-    const side = out.gybing ? BOARD_PAD : boardPad(out.nextNm, a.lastSaid);
+    const side = out.recPad = out.gybing ? BOARD_PAD : boardPad(out.nextNm, a.lastSaid);
     add('rec', { brg: out.recCog, maxNm: Math.min(3, out.planNm + 0.1), fan: 0.05, pad: side });
     // Forbi kanten av korridoren går baugen bare når siste baug inn mot punktet er fri (først med god klaring, se OVER)
     if (bp.past) {
@@ -1836,8 +1836,12 @@ function applyAhead(a) {
     const safe = safeNm();
     // Fritt vann (nm) på baugen med kurs `cog`: Infinity = ingenting funnet, null = ingen stråle for den kursen
     // mine: det er baugen i rådet (med vinden bakfra ligger de to baugene så tett at kursen båten holder, er nær begge)
-    const room = (cog, mine) => {
-      const id = ['rec', 'alt'].find(k => r[k] && r[k + 'Cog'] != null && Math.abs(angleDiff(r[k + 'Cog'], cog)) < 12);
+    const rayOf = cog => ['rec', 'alt'].find(k => r[k] && r[k + 'Cog'] != null && Math.abs(angleDiff(r[k + 'Cog'], cog)) < 12);
+    const room = (cog, mine, pad) => {
+      const id = rayOf(cog);
+      // Rett etter et slag gjelder målingen fra den forrige baugen. Er dette siste baug, er den målt med mer klaring til siden
+      // enn det trengs nå (se boardPad): da ventes det på den neste, som kommer med en gang.
+      if (mine && a.keptTack && id === 'alt' && pad < BOARD_PAD && r.alt.nm != null && !r.alt.inside) return null;
       let nm = !id ? null : r[id].inside ? 0 : r[id].nm == null ? Infinity : Math.max(0, r[id].nm - moved - safe);
       // Seiler båten denne baugen, gjelder også det som ligger forut på kursen den faktisk holder (se lookAhead).
       // Kursen er jevnet ut: med kursen for ett enkelt sekund ville stedet båten skal slå, hoppet med hver bølge.
@@ -1846,9 +1850,9 @@ function applyAhead(a) {
       return nm;
     };
     const look = () => {
-      const p = boardPlan(a.edge, a, a.hoursA, a.other, a.hoursB), next = p.next;
-      return { mine: room(a.cog, true), other: room(a.other.cog), plan: p.plan, next, need: exitNeed(next),
-        tol: next < 0.03 ? reachNm(nav.idx, true) : 0 }; // siste baug: punktet regnes som nådd litt før
+      const p = boardPlan(a.edge, a, a.hoursA, a.other, a.hoursB), next = p.next, pad = gybing(a) ? BOARD_PAD : boardPad(next, a.lastSaid);
+      return { mine: room(a.cog, true, pad), other: room(a.other.cog), plan: p.plan, next, need: exitNeed(next), pad,
+        tol: next < 0.03 || pad < BOARD_PAD ? reachNm(nav.idx, true) : 0 }; // siste baug: punktet regnes som nådd litt før
     };
     const swap = () => { swapBoards(a); setEdge(); return look(); };
     let s = look();
@@ -1897,7 +1901,8 @@ function applyAhead(a) {
     }
     // Treffer strålen kanten av en grunne bare av og til, kan den ene målingen si «grunt om ett minutt» og den neste «fri i seks».
     // Land eller grunne som nettopp er målt på baugen (se landHold under), gjelder derfor foran et slagsted lenger framme.
-    const dLand = landHold.side === a.side ? distanceNm(boat.pos, landHold.end) : Infinity;
+    // (Er det målt med mer klaring til siden enn baugen trenger nå, gjelder det ikke lenger: se boardPad.)
+    const dLand = landHold.side === a.side && landHold.pad <= s.pad ? distanceNm(boat.pos, landHold.end) : Infinity;
     const landAt = isFinite(dLand) && now - landHold.t < holdMs(dLand, a.sog) && Math.abs(angleDiff(bearing(boat.pos, landHold.end), a.cog)) < 30 ? dLand : Infinity;
     const nearer = !!a.pocket && !a.cornered && !a.hold && !swapped && landAt < mine;
     if (nearer) { mine = landAt; a.pocket = false; }
@@ -1913,7 +1918,7 @@ function applyAhead(a) {
     const plan = s.plan; // til laylinen, eller til kanten av korridoren rundt ruten
     if (!nearer && !a.pocket && !a.cornered && !a.hold && !swapped && mine > 0) {
       // (Gjelder også når båten passerer et rutepunkt imens: grunnen ligger der den ligger.)
-      if (mine < plan && mine <= landAt) { const [lat, lng] = project(boat.pos, a.cog, mine); landHold = { side: a.side, end: { lat, lng }, t: now }; }
+      if (mine < plan && mine <= landAt) { const [lat, lng] = project(boat.pos, a.cog, mine); landHold = { side: a.side, end: { lat, lng }, t: now, pad: rayOf(a.cog) === 'rec' ? r.recPad : BOARD_PAD }; }
       else if (landAt < plan && landAt < mine) mine = landAt;
     }
     // Ligger land og laylinen på samme sted, ville grunnen til at baugen ender vippet med rutenettet. Derfor litt
@@ -1921,7 +1926,7 @@ function applyAhead(a) {
     // først grunnen, blir det stående til det er målt klart bak laylinen.
     const wasLand = landEnd.idx === nav.idx && landEnd.side === a.side && now - landEnd.t < 15000;
     const band = Math.max(0.006, plan * 0.02); // langt unna er begge deler usikre: da skal det mer til
-    const tie = a.pocket || a.cornered || swapped || mine <= 0 ? 0 : wasLand ? band : -band;
+    const set = a.pocket || a.cornered || swapped || mine <= 0, tie = set ? 0 : (wasLand ? band : -band) - s.tol;
     let ends = false;
     if (isFinite(mine) && mine < plan + tie) {
       mine = Math.min(mine, plan - 0.001);
@@ -1978,7 +1983,6 @@ function applyAhead(a) {
     const t = turnRay(a);
     if (t) turnWait = 0;
     a.shut = !t ? waitForTurn() : t.nm != null || !!t.inside;
-    if (t && !a.shut) turnOpen = { idx: nav.idx, from: turnGiven() ? turnOpen.from : now, t: now };
     if (!a.shut) via = { idx: -1, t: 0 }; // fri med klaring: har rådet sagt «Slå nå», snur det ikke til «grunt i veien» når båten har slått
     if (a.shut === true && r.cog && r.cog.nm != null && Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 < 1) {
       // … og kursen båten holder, går også mot land: for trangt. Er veien tilbake til rutelinjen fri, er det rådet.
@@ -1987,6 +1991,12 @@ function applyAhead(a) {
       a.lineShut = !!(r.join && r.foot) && !lineFree();
     }
   }
+  // Er et slag eller en jibb så vidt gjort ferdig, venter den neste litt når det er god plass på baugen båten holder (som under
+  // kryss, se a.fresh). Punktet ligger bare friere av det.
+  const left = board.side && board.side === halse.side && board.side !== a.side ? MIN_BOARD_MS - (now - board.t) : 0;
+  if (a.mode === 'direct' && a.turn && a.shut === false && !a.cornered && !a.blocked && left > 0 && shown.idx >= 0
+    && r.cog && !r.cog.inside && (r.cog.nm == null || Math.max(0, r.cog.nm - moved) / Math.max(1, boat.sog ?? 0) * 60 > 1.5)) Object.assign(a, { shut: 'fresh', waitS: left / 1000, past: shown.course });
+  if (needsTurnRay(a) && !a.shut && turnRay(a)) turnOpen = { idx: nav.idx, from: turnGiven() ? turnOpen.from : now, t: now };
 }
 
 /** Varsel når båten ligger på, eller kursen går mot, land eller for grunt vann. Gir null når det ikke er noe å melde. */
@@ -2163,6 +2173,14 @@ function drawCourse(a, hl) {
     L.polyline(pts, { color: edge, weight: 7, opacity: 0.6, interactive: false, className: 'casing' }).addTo(assistLayer);
     L.polyline(pts, { color: colour, weight: 3.5, dashArray: '7 8', opacity: 0.95, interactive: false }).addTo(assistLayer);
   };
+  const turnMark = (p, cog, turn = a.maneuver) => {
+    const word = { 'slå': 'Slå her', 'jibbe': 'Jibb her' }[turnWord(turn, a.wind)] || 'Skift baug her';
+    const right = Math.sin(cog * Math.PI / 180) >= 0; // merkelappen på utsiden av svingen, så den ikke dekker neste baug …
+    const x = map.project(ll(p), map.getZoom()).x - map.project(map.getCenter(), map.getZoom()).x + map.getSize().x / 2;
+    const tightHere = right ? x > map.getSize().x - 150 : x < 110; // … og under merket når det ikke er plass ved siden av
+    L.marker(ll(p), { interactive: false, keyboard: false, zIndexOffset: 500,
+      icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="turnmark${right ? '' : ' left'}${tightHere ? ' under' : ''}"><i></i><b>${word}</b></div>` }) }).addTo(assistLayer);
+  };
   // For trangt til å krysse, eller rett kurs er stengt: veien tilbake til rutelinjen, eller ingenting
   if ((a.blocked && !a.turn) || a.cornered) {
     if (a.back) solid([here, project(boat.pos, a.back.brg ?? a.back.cog, a.back.nm)]);
@@ -2171,20 +2189,17 @@ function drawCourse(a, hl) {
   if (a.mode !== 'tack') {
     // Rett kurs (og motor): rett mot punktet, eller inn til rutelinjen og langs den. Venter båten på at det skal bli
     // fritt for å svinge mot punktet, er det ingen ny kurs å tegne ennå.
+    if (a.turn && a.shut === 'fresh') {
+      const at = project(boat.pos, a.past, Math.max(1, boat.sog ?? 0) * a.waitS / 3600);
+      solid([here, at]); dashed([at, ll(tgt)]); turnMark(at, a.past, a.turn);
+      return true;
+    }
     if (a.turn && a.shut) return false;
     solid(a.track ? [here, ll(a.track.pt), ll(tgt)] : [here, ll(tgt)]);
     return true;
   }
   if (hl.last) { solid([here, ll(tgt)]); return true; } // siste baug: bare en stubb igjen på den andre
   const now = hl.turnTo != null && hl.side !== a.side; // «Slå nå»: planen starter med neste baug, der båten er
-  const word = { 'slå': 'Slå her', 'jibbe': 'Jibb her' }[turnWord(a.maneuver, a.wind)] || 'Skift baug her';
-  const turnMark = (p, cog) => {
-    const right = Math.sin(cog * Math.PI / 180) >= 0; // merkelappen på utsiden av svingen, så den ikke dekker neste baug …
-    const x = map.project(ll(p), map.getZoom()).x - map.project(map.getCenter(), map.getZoom()).x + map.getSize().x / 2;
-    const tightHere = right ? x > map.getSize().x - 150 : x < 110; // … og under merket når det ikke er plass ved siden av
-    L.marker(ll(p), { interactive: false, keyboard: false, zIndexOffset: 500,
-      icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="turnmark${right ? '' : ' left'}${tightHere ? ' under' : ''}"><i></i><b>${word}</b></div>` }) }).addTo(assistLayer);
-  };
   // Så langt framover tegnes kursen når vi ikke vet hvor baugen ender: ca. et kvarter, men ikke inn over grunt vann
   const reach = o => {
     const r = ahead.res, k = r && ['rec', 'alt'].find(id => r[id] && r[id].nm != null && Math.abs(angleDiff(r[id + 'Cog'], o.cog)) < 12);

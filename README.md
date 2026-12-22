@@ -107,6 +107,7 @@ Dybdedataene ligger i `data/depth/` som fliser på 0,2° × 0,4° (ca. 25 m cell
 **Slagene underveis**
 - Når du krysser, tegner appen planen fra der båten er nå: baugen du er på (heltrukken blå strek), stedet der du bør slå («Slå her»), og slagene videre til punktet (stiplet). Alle baugene er sjekket mot dybdedataene, med rundt 25 m fritt vann til hver side (unntatt helt inne ved punktet), og planen regnes på nytt når båten flytter seg eller vinden endrer seg. Etappene etter neste punkt viser sikksakken som ble planlagt for turen.
 - Sikksakken før avreise regnes ut på samme måte som rådene underveis: antall slag og stedene de kommer, er det appen kommer til å be om. Rådet starter på den samme baugen.
+- Etter et slag går det minst et halvt minutt før det neste, når det er plass til det, så to om bord rekker å gjøre seg ferdige. Grunt vann og land går foran.
 - Få, lange slag: ligger laylinen like utenfor korridoren rundt ruten, seiles baugen helt dit (inntil halvannen bredde), i stedet for å slå ved kanten og én gang til rett før punktet. Det gjelder bare når siste baug inn til punktet er sjekket og fri.
 
 **Med vinden bakfra**
@@ -227,7 +228,7 @@ npm run sim                    # 120 tilfeldige seilaser der et mannskap følger
 Nettlesertestene bruker Playwright med Chromium (`npm i -D playwright`) og trenger at den lokale serveren går (unntatt `update.cjs`, som starter sin egen).
 Vær, tidevann og sjømerker etterlignes, og «båten» flyttes med falske GPS-posisjoner, så testene gir samme svar hver gang.
 
-Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, om det blir like mange slag som planlagt, hvor ofte det kommer to svinger på under 45 sekunder, hvor lenge «nå» blir stående, og hvor lenge båten er nærmere enn ca. 13 m fra en grunne. Varianter, som også kan kombineres:
+Simuleringen (`tests/sim/`) kjører appens egen kode i Node, med den ekte ruteberegneren og de ekte dybdedataene: «Seil hit» mellom to tilfeldige steder i Sunnhordland, i tilfeldig vind, med et mannskap som gjør det rådet sier og aldri ser på sjøkartet. Kjøringen feiler hvis båten går på grunn, et råd vipper fram og tilbake, en jibb kommer uten varsel, eller appen kaster en feil. Den teller også om rådet starter på samme baug som sikksakken i kartet, om det blir like mange slag som planlagt, hvor ofte det går under 30 sekunder mellom to svinger, hvor lenge «nå» blir stående, og hvor lenge båten er nærmere enn ca. 13 m fra en grunne. Varianter, som også kan kombineres:
 
 | Flagg | Hva som er annerledes |
 |---|---|
