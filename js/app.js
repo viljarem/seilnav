@@ -66,7 +66,7 @@ function makeBase(b) {
   return L.tileLayer(KV_REST(b.layer), { maxNativeZoom: b.maxNative, maxZoom: 19, attribution: KV_ATTR, crossOrigin: true });
 }
 
-const APP_VERSION = '2026-12-22 · enkel utgave';
+const APP_VERSION = '2026-12-23 · enkel utgave';
 let map, baseLayer, underLayer, osmSeamarks;
 const baseLayers = {};
 
